@@ -297,6 +297,16 @@ impl DiscoveryPort {
         self.replies = replies;
         Ok(self)
     }
+    /// Changes one register of the register-file peer at run time (an input
+    /// the peer reports, such as the X-Pro2 power switch in sub-CPU register
+    /// 0x60 bit 0).
+    pub fn set_peer_register(&mut self, register: u8, value: u8) -> Result<(), String> {
+        let peer = self.peer.as_mut().ok_or("X-Processor Pro serial port has no register-file peer")?;
+        *peer
+            .get_mut(usize::from(register))
+            .ok_or("X-Processor Pro serial peer register out of range")? = value;
+        Ok(())
+    }
     /// A port whose peer is a register file with these values after reset.
     pub fn with_peer(base: u64, registers: Vec<u8>) -> Result<Self, String> {
         if registers.len() != PEER_REGISTERS {

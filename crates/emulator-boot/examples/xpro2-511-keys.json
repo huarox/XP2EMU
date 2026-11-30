@@ -1,0 +1,20 @@
+{
+  "basis": "X-Pro2 5.11 key-row table at 0xe29a98 (28-byte rows: physical key, flags, kind, source, thresholds; the X-T20 2.11 layout of 0xf79c68). Kind 0x100 rows are windows on ADC channel 3 whose bounds are the configuration words at the row's offsets, read from the camera's settings mirror 0x2668000 (service-mode RAM image, 2026-11-03; equal to the emulator's with the camera's flash); a press holds the window's midpoint. Kind 0x200 rows are GPIO inputs, low while pressed. Key names follow the X-T20 2.11 rows with the same physical key numbers and the X-Pro2 owner's manual; they are not checked one by one on the camera. The service-mode capture read channel 3 as 0 with rear Up held, inside the Up window 0..31.",
+  "keys": [
+    {"name": "Up", "adc": [3, 15]},
+    {"name": "Down", "adc": [3, 62]},
+    {"name": "Left", "adc": [3, 133]},
+    {"name": "Right", "adc": [3, 221]},
+    {"name": "MENU/OK", "adc": [3, 328]},
+    {"name": "Playback", "adc": [3, 451]},
+    {"name": "Delete", "adc": [3, 580]},
+    {"name": "DISP/BACK", "adc": [3, 706]},
+    {"name": "Q", "adc": [3, 874]},
+    {"name": "AF-L", "adc": [3, 946]},
+    {"name": "VIEW MODE", "gpio": [0, 15]},
+    {"name": "Fn", "gpio": [0, 14]},
+    {"name": "AE-L", "gpio": [1, 7]},
+    {"name": "Key 37 (1.8)", "gpio": [1, 8]},
+    {"name": "Key 31 (0.13)", "gpio": [0, 13]}
+  ]
+}

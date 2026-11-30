@@ -13,6 +13,10 @@
 //! clears it (0xc359b4, called by the handlers 0xd09958 and 0xd099ec). All
 //! sources start on the same frame tick; the phase between them is not known.
 //! What the timing words select and the frame rate they give are not modeled.
+//! With a declared re-set, a frame flag the firmware clears also reads set
+//! again after that many ticks: X-Pro2 5.11 0x158edac clears bit 0 and gives
+//! it at most 12 reads to return (0xafe65c, 0xafe624), so on the camera it
+//! cannot wait for a frame.
 use fujimod_emulator_devices::{Cx, Device};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -37,6 +41,9 @@ struct State {
     status: u32,
     next: u64,
     lines: [bool; 3],
+    /// When a cleared frame flag reads set again, with a declared re-set.
+    #[serde(default)]
+    rearm: Option<u64>,
 }
 pub struct Generator {
     base: u64,
@@ -44,9 +51,20 @@ pub struct Generator {
     /// Line of each source that frames latch.
     frame_lines: Vec<(usize, u32)>,
     period: u64,
+    /// Ticks after which a frame flag the firmware cleared reads set again.
+    flag_rearm: Option<u64>,
     state: State,
 }
 impl Generator {
+    /// A cleared frame flag (+0x00 bit 0) reads set again after `ticks`,
+    /// besides being set by every frame.
+    pub fn with_flag_rearm(mut self, ticks: Option<u64>) -> Result<Self, String> {
+        if ticks == Some(0) {
+            return Err("Invalid X-Processor Pro frame flag re-set".into());
+        }
+        self.flag_rearm = ticks;
+        Ok(self)
+    }
     pub fn new(
         base: u64,
         interrupts: u64,
@@ -71,6 +89,7 @@ impl Generator {
             interrupts,
             frame_lines,
             period,
+            flag_rearm: None,
             state: State {
                 next: period,
                 ..State::default()
@@ -122,6 +141,11 @@ impl Device for Generator {
         match self.offset(address, size) {
             Some(Ok(o)) => {
                 self.state.words.insert(o, value);
+                if o == 0 && value & FRAME == 0 {
+                    if let Some(ticks) = self.flag_rearm {
+                        self.state.rearm = Some(cx.now().saturating_add(ticks));
+                    }
+                }
             }
             Some(Err(ENABLE)) => self.state.enable = value,
             Some(Err(STATUS)) => self.state.status &= !value,
@@ -130,6 +154,10 @@ impl Device for Generator {
         self.update_lines(cx);
     }
     fn advance(&mut self, cx: &mut Cx<'_>) {
+        if self.state.rearm.is_some_and(|at| at <= cx.now()) {
+            self.state.rearm = None;
+            *self.state.words.entry(0).or_default() |= FRAME;
+        }
         let next = self.state.next;
         if next > cx.now() {
             return;
@@ -149,7 +177,7 @@ impl Device for Generator {
         self.update_lines(cx);
     }
     fn next_deadline(&self, _now: u64) -> Option<u64> {
-        Some(self.state.next)
+        Some(self.state.rearm.map_or(self.state.next, |at| at.min(self.state.next)))
     }
     fn save(&self) -> Value {
         serde_json::to_value(&self.state).unwrap_or(Value::Null)
@@ -166,6 +194,7 @@ impl Generator {
     fn check(&self, state: &State) -> Result<(), String> {
         if state.next == 0
             || state.next % self.period != 0
+            || state.rearm.is_some() && self.flag_rearm.is_none()
             || state.words.keys().any(|o| o & 3 != 0 || *o > LAST_WORD)
             || (0..SOURCES.len()).any(|source| {
                 state.lines[source] && !self.frame_lines.iter().any(|(s, _)| *s == source)

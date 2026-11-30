@@ -47,6 +47,9 @@
 //! the virtual scene. The image is caller-owned (a local picture), not a
 //! catalog input.
 //!
+//! A line word with a high half (X-Pro2 5.11 start-up: 0x009402f3) completes
+//! the read-out without writing samples; its raster is not established.
+//!
 //! [`TILE_PHASE`] (line, sample): the 2.11 RAF writer stores 4032 lines of
 //! 6160 samples from buffer + 0x723c0, 38 lines down and 128 samples back
 //! (checked on an emulated RAF: the scene's edges move by exactly that), so
@@ -266,8 +269,17 @@ impl Control {
         let lines = u64::from(self.word(r.offset + READOUT_LINES));
         let stride = u64::from(self.word(r.offset + READOUT_STRIDE));
         let destination = u64::from(self.word(r.offset + READOUT_DESTINATION));
+        // X-Pro2 5.11 starts the unit during start-up with a line word that
+        // has a high half (0x009402f3, stride 0x3000). What the high half
+        // selects is not established, so such a read-out completes without
+        // writing samples rather than guessing a raster.
+        if lines > 0xffff && lines & 0xffff != 0 {
+            return;
+        }
         if !(6..=8192).contains(&lines) || !(12..=0x8000).contains(&stride) || stride & 1 != 0 {
-            return cx.fail("Unsupported sensor readout geometry");
+            return cx.fail(format!(
+                "Unsupported sensor readout geometry: {lines} lines, stride {stride:#x}, destination {destination:#x}"
+            ));
         }
         let width = stride / 2;
         let scene = fujimod_virtual_scene::Scene {

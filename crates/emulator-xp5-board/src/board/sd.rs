@@ -96,6 +96,7 @@ mod tests {
                 sectors_per_cluster: 64,
                 label: "BOOT".into(),
                 read_only_files: vec![],
+                fragment: None,
             },
             files: vec![("marble_init.bin".into(), "setup".into())],
             present: true,

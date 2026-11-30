@@ -1,0 +1,333 @@
+{
+  "$schema": "https://fujimod.com/schemas/emulator-hardware-inputs.generated.schema.json",
+  "schema": 1,
+  "id": "xpro2-discovery",
+  "body_id": "xpro2",
+  "reset": {
+    "adc_input": {
+      "samples": [
+        395,
+        1018,
+        677,
+        1023,
+        1023,
+        182,
+        485,
+        507,
+        437,
+        478,
+        395,
+        1018
+      ],
+      "basis": "Measured, then released: the ten ADC words X-Pro2 5.11 stage 2 keeps at +0x188 of its boot information (0x7f3dc), from the same service-mode RAM image (2026-11-03), assigned to channels 0-9 in order as on the X-T20. Channel 3 read 0 with rear Up held; it is declared 1023 (released), assuming the X-T20 role of channel 3 (4-way ladder) and its released level. Channels 10 and 11 repeat channels 0 and 1 as on the X-T20 board; they are not measured."
+    },
+    "gpio_input": {
+      "levels": [
+        63095,
+        8600,
+        414,
+        4623,
+        256,
+        0,
+        0,
+        5720,
+        16,
+        0,
+        6912,
+        448,
+        3,
+        249,
+        12,
+        3
+      ],
+      "basis": "Measured, then released: the sixteen GPIO input words X-Pro2 5.11 stage 2 snapshots into its boot information at 0x7f3dc (+0x00), read from the service-mode RAM image over FF80 (2026-11-03). That power-on held the shutter fully and rear Up with the USB cable in (power-on cause 0x21 at +0x140): bank 0 bits 0 and 1 read low and bank 1 bit 14 high. The declared words release them: bank 0 0xf674 -> 0xf677 and bank 1 0x6198 -> 0x2198, taking the X-T20 roles (bank 0 bits 0/1 S1/S2 high when released, bank 1 bit 14 VBUS) for this body, which is not checked against X-Pro2 key rows. Without these words (X-T20 values, or all high) the firmware requests a power-off from the START MENU or stalls before the first frame. Bank 10 bit 4 is declared low (card inserted): the service-mode word 0x1a10 had it high, and with it high the shooting screen reports NO CARD for slot 1; X-T20 2.11 table 0xec6e10 names bank 10 bit 4 CARD_DET, active low, and that role is assumed for this body. Bank 10 bit 8 is declared high (slot 2 empty): the 5.11 key-row table 0xe29a98 has a second card-detect row (key 0xc, GPIO 10.8, after key 0xb on 10.4); the service-mode word had it low, and with it low the emulated camera reports 2 CARD ERROR because no SD host answers for slot 2."
+    },
+    "pll_input": {
+      "running": [
+        0,
+        3,
+        4
+      ],
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: Firmware: the kernel entry bypasses stage 2, whose PLL table 0xe0e8 (X-T20 2.11) powers PLL 0 and 3 up (clear bits 27:26, set bit 26, wait for the lock at 0xfff0b06c; 0x7e64), powers PLL 2 down (bit 27) and leaves PLL 1 and 4 at reset. Section 5 later re-enables PLL 0 by setting only bit 26 (0xc6aa74), which assumes it is powered. PLL 4 is powered before stage 2 runs: stage 2's PLL 4 reconfiguration 0xa3f8 (six callers) clears bit 26, programs the dividers through 0x7be8 (which keeps bits 31:26), sets bit 26 and waits for lock bit 0 without clearing the power-down bit 27, and the camera boots the stock resident image that runs this path (SD boot, 2026-10-21). Whether PLL 4 is already enabled and locked at reset is not measured. The reset value of PLL 1 is not measured."
+    },
+    "sd_card": {
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: Declared, not measured: an empty 8 GiB SDHC card with high speed and without UHS-I or UHS-II modes, formatted as one FAT32 partition from sector 8192 with 32 KiB clusters, the layout of the other FujiMod REC configurations. A card was inserted during the measured power-ons (bank 10 bit 4 CARD_DET low); its identity, size and contents are not read.",
+      "format": {
+        "filesystem": "fat32",
+        "label": "CAMERA",
+        "partition_start": 8192,
+        "sectors_per_cluster": 64
+      },
+      "high_speed": true,
+      "rca": 1,
+      "sectors": 16777216
+    },
+    "dram_refresh": {
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2. The X-Pro2 refresh level is not read.",
+      "level": 2
+    },
+    "execution_clock": {
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: Estimated from camera timing: the marker log read over the live service on 2026-10-22 (a REC re-entry) times step 0x02010100 at 0.182 ms and step 0x02040100 at 0.128 ms (medians of 2 and 3); the strict REC run executes 36082 and 24216 instructions in them, about 198 and 189 million instructions per second, or 4 per 48 MHz tick. Both steps send messages and set state without waiting for hardware; steps with waits give lower rates (0x02010200 141, 0x02010500 139, live-view frames 147 million per second) and 0x02010300, whose busy-wait costs instructions in proportion to the clock, a higher one. Without a declared clock each core executes one instruction per tick, about 20 times fewer than the xpro-lab model's 1 ns per instruction.",
+      "instructions_per_tick": [
+        4,
+        1
+      ]
+    },
+    "shutter": {
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: Shutter of X-T20 2.11. imgdc (section 6 0x17d3800..0x17d4600) arms one sensor's external interrupt source through 0xd09c3c (source 32 from 0x17d3b50 with line 3 inverted, 0xfff0a008 <- 0x8000b; source 31 from 0x17d3b98 with line 3 not inverted, <- 0x80003; rows 0xf67188 and resources 0x55/0x56 give GIC 154, which the distributor configures edge triggered: ICFGR 0xffff1c24 <- 0xa80000), drives the motor (0x17fbc54(1, ..): bank 1 +0x0c <- 0x30001 then 0xc0000, pin 0 in mode 1, pin 1 in mode 0) and waits up to 100 ms for the interrupt, then brakes (0x17fbc54(2, 0)). The sensors are the sources' inputs in table 0xf67220: 31 = bank 0 bit 3, 32 = bank 10 bit 2. At the end of a sequence 0x17c46ec wants both high (and source 33, bank 15 bit 1, low); otherwise imgdc reports an error that re-initializes REC (flags 0x11d0843/0x11d0844, both 0 in the s1 capture). The power-on GPIO words hold 31 low and 32 high, and the boot runs a wait on 32, then one on 31. The positions (31, 32) = (0, 1), (0, 0), (1, 1) and the 30 ms step are inferred from those checks (xpro-lab ShutterMotor), not measured; the 1 ms sampling of the motor modes is a model choice. Each step asserts line 3 for one sampling period (a model choice): when sensor 31 is already high at the start of a drive, the shot's drive 0x17e6b20 arms source 44 instead (interrupt row 0x61: line 3, resource type 1, which configures GIC 154 level sensitive), whose handler 0x17f0f10 then polls sensor 31; an instantaneous edge is never pending there, and the drive's 100 ms timeout makes imgdc re-initialize REC and, on the next sequence, show TURN OFF THE CAMERA AND TURN ON AGAIN.",
+      "line": 3,
+      "mode": [
+        1,
+        3
+      ],
+      "motor": [
+        0,
+        1
+      ],
+      "poll_ticks": 48000,
+      "positions": [
+        [
+          false,
+          true
+        ],
+        [
+          false,
+          false
+        ],
+        [
+          true,
+          true
+        ]
+      ],
+      "sensors": [
+        [
+          0,
+          3
+        ],
+        [
+          10,
+          2
+        ]
+      ],
+      "step_ticks": 1440000
+    },
+    "key_lines": {
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: The shutter button of X-T20 2.11: key rows 0xf79cbc (index 2, S1) and 0xf79cd8 (index 3, S2) are kind 4 on GPIO bank 0 bits 0 and 1, high when released (the power-on GPIO words). The key scan 0xc8d5c8 evaluates kind 4 rows only while their reported state is pressed, so it reports the release only; the press arrives through the rows' external interrupts: the handler 0xc8d0e0 toggles the row and calls key_event(index, 1) (0xc8cee4), whose UI side logs marker 0x2f000000 for index 2 (0xc22f48), as in the camera's marker logs of half presses (evf-2026-10-22). The rows name interrupt rows 20 and 21 (+0x12), which the table 0xed4720 maps to GIC 151 and 152, external lines 0 and 1 (the same lookup gives line 15 for the lens's ready rows 0x52/0x53). The 1 ms sampling is a model choice.",
+      "lines": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "poll_ticks": 48000
+    },
+    "imaging_frames": {
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: Measured: the imaging frame period of X-T20 2.11 in REC live view is 880000 ticks (18.333 ms). The count at 0x1c51068 advances once per frame sync frame (on the XP4 board it follows the frame sync period alone), and the statistics engine paces the live-view markers: one 0x02010400 per four statistics completions. In the camera's marker logs (evf-2026-10-22, lens-2026-10-29 and the REC and menu captures of 2026-10-29) the base 0x02010400 spacing is 73.33 ms (medians 73.325 to 73.345 ms over 300 to 1100 gaps), and between RAM captures of one boot the count at 0x1c51068 advances 4.01 and 4.02 per marker, so the frames themselves last 18.333 ms (4 x 880000 ticks = 73.33 ms). The camera also runs phases of 3 and 6 times the base period (220.0 ms and 440.0 ms between markers, the count still advancing 4 per marker); what selects them is not modeled. The display frame interrupts keep their own period.",
+      "period_ticks": 880000
+    },
+    "flash_aperture": {
+      "contents": "registered-update",
+      "basis": "Declared: the X-Pro2 5.11 update image (FWUP0008.DAT from 0x25c, XOR 0xff) from flash offset 0. It equals the camera's own flash in all 817 64 KiB blocks of the firmware area (dump of 2026-11-05); bytes past it read erased, including the configuration and calibration stores, which the firmware then rebuilds from its defaults.",
+      "nor": {
+        "chip_select": 0,
+        "enhanced_volatile_reset": 255,
+        "identification": [
+          32,
+          186,
+          32,
+          16
+        ],
+        "register_write_ticks": 16,
+        "page_bytes": 256,
+        "erase_ticks": 4096,
+        "page_ticks": 512,
+        "basis": "Identification measured on the X-Pro2 (2026-11-03, flash read probe over SD): chip select 0 answers 0x9f with 20 ba 20 10, a Micron 512 Mbit part; chip select 1 is silent. Stage 2 reads one identification byte, as on the X-T20. The enhanced volatile reset value and all latencies are not measured; the ticks are synthetic."
+      }
+    },
+    "battery_gauge": {
+      "port": 4294098944,
+      "registers": [
+        {
+          "name": "status",
+          "register": 0,
+          "value": 64848
+        },
+        {
+          "name": "reading_0c",
+          "register": 12,
+          "value": 514
+        },
+        {
+          "name": "reading_10",
+          "register": 16,
+          "value": 694
+        },
+        {
+          "name": "usb_detect",
+          "register": 84,
+          "value": 1
+        }
+      ],
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: Measured: the battery task of X-T20 2.11 keeps the gauge's replies in its block at 0xfda4fc (status register 0 at +0, register 8 at +4, 0x0c at +6, 0x10 at +8; 0xc711f0..0xc712bc), read over the live service in the s1 REC capture (2026-10-29). The s2 and s3 captures and the 2026-10-22 live-view dumps agree on register 0 and register 8 (0); register 0x0c ranges over 0x1cb..0x202 and 0x10 over 0x2b6..0x2bf. Wiring from section 5: the gauge sits on serial port 4 (resource 0xf of 0xed389c, chip select bank 13 bit 8, 8-bit transfers). 0xc70748 sends register << 16 | value as three bytes inside one enabled transfer (+0x08 written 1 by 0xc4b87c and 0 by 0xc4b8c0); the first byte names the register and bit 0 writes it, and the bytes read back from +0x60 carry the value, high byte first. The start-up 0xc70e7c polls register 0 until bit 15 is set and then writes 0x405 to register 0x60. Unlisted registers read zero, including 0x1c and the updater's 0x54; they are not measured. Register 0x54 is the data-line detection: after a cable raises VBUS, the USB manager 0x168ece0 writes 0xb00 to register 0x50 and reads 0x54, and (value & 0xd) == 1 means a PC, anything else a charger. It is declared 1, so a cable always reaches a PC; the camera's value is not measured."
+    },
+    "idle_serial_ports": [
+      {
+        "port": 4294094848,
+        "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: Measured: nothing answers on serial channel 3 (logical device 0xb of the 0xed389c table). X-T20 2.11 section 5 0xc94358 sends a command byte, then 0xaa fill bytes, reading each received byte from +0x60 (0xc4b964) into the frame buffer at 0x11ddc55. In the s1 REC capture (2026-10-29) that buffer holds 23 ff: the command byte the body heard while sending it, then the idle-high line. The link's state byte 0x11dda50 is 0xff (0xc92a04), and the record 0x11ddb49 that command 0x20 fills (dispatcher 0xc92a28) is zero, so UI_SETP_FLASH_KIND (0x3e1) stays 0. On a port that read back its send word, the 0xaa fill decoded as flash kind 2, model 5 (0xc20090, 0xcec52c), and the AE statistics gate 0x1a36b55 stayed closed. Here every received byte reads 0xff, including the command byte, which the camera hears as sent."
+      }
+    ],
+    "usb_cable": {
+      "vbus_bank": 1,
+      "vbus_pin": 14,
+      "speed": "high",
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: Declared input. VBUS of the USB port is GPIO bank 1 pin 14 (0xc4e138(0x1000e), 0x1527d94), 1 = cable: the USB driver task polls it every 25 ms (message 0x1433, 0x152e334) and after 16 equal polls posts 0x142f (connected) or 0x1430 (removed) through 0x152d82c. The X-T20's Micro-B port is USB 2.0, so a host negotiates high speed; the driver also programs DCFG for high speed (0x20000)."
+    },
+    "sub_cpu": {
+      "port": 4294090752,
+      "registers": [
+        {
+          "name": "power_on_cause",
+          "register": 96,
+          "value": 16
+        }
+      ],
+      "profile_header": 80,
+      "clock": {
+        "first": 65,
+        "hold": 69,
+        "seconds": 846555480,
+        "ticks_per_second": 48000000,
+        "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: Declared input. The sub-CPU keeps the calendar as seconds since 2000-01-01 00:00 in registers 0x41..0x44 (register-table rows 9..12 of 0xed6a0c), least significant byte first: 0xc70058 reads the four bytes until the low byte reads the same twice, and 0xc75800 converts the count (0xce7230). 0xc700c0 sets the clock: it writes 0 to register 0x45 (row 13), the four bytes, 1 to 0x45 and 0 to 0x46. No code reads 0x45, so it is taken as the run/hold control. The count is not measured on the camera; 846555480 is 2026-10-29 02:18, the local time of the s1 reference capture. Device time runs at 48 MHz."
+      },
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2: Declared discovery input. Segment 5 reaches the sub-CPU through 16-bit words on serial port 2 (0xc6fb10, 0xc6fbb4; register table 0xed6a0c): bits 14..8 name the register, bit 15 writes the low byte, and the word read back from +0x60 (0xc4b964) carries the register value. Register 0x60 is the power-on cause; 0x10 is the normal start the camera reported (loader handoff word power_on_cause). Registers 0x50-0x5f hold the 16-byte settings header that 0xcdd670 validates; a selected user profile places its header there (profile_header); otherwise they read zero, so the firmware loads its defaults and writes the stock header back. Unlisted registers read zero; the register file is not measured beyond these reads."
+    },
+    "i2c_parts": [],
+    "idle_sd_hosts": [
+      {
+        "basis": "Declared, not measured: nothing answers on SD channel 1. X-Pro2 5.11 0xb1f43c sets up channel n at 0xfff92000 + 0x1000*n (SDHCI bank at +0x200 for channel 0, +0x100 otherwise) and for channel 1 sets host-control bits 6 and 7 (card-detect test level and selection), forcing card detect as for an SDIO module without a detect pin; the strict card start reads channel 1 before REC (0xfff93128 from 0xb1f478). Which device channel 1 carries (Wi-Fi is the likely one) is not established, and its commands time out. Interrupt 84 is row 0x1a of the X-Pro2 5.11 interrupt descriptor table 0xd7d184 (12-byte rows; row 0x19, SD channel 0, holds 83).",
+        "host": 4294520832,
+        "register_offset": 256,
+        "irq": 84
+      }
+    ],
+    "transmit_unit": {
+      "basis": "Declared from X-Pro2 5.11 code, nothing attached: an 8-channel transmit unit that the X-T20 board does not reach before REC. 0xb2a340..0xb2a488 address channel n at 0xfff2f000 + 0x20*n (n < 5) and 0xfff30000 + 0x20*(n - 5); 0xb29338 clears status +0x0c, registers a completion callback and programs a PL330 store into data register +0x04; the group handlers 0xb28fd8/0xb28fc4 (table 0xd7e8f0: resource 0x1d for channels 0-4, 0x1e for 5-7; rows 0x1d/0x1e of 0xd7d184 give interrupts 90/91) read the status, write bits 0 and 16 back and call the callback. The first transfer, on channel 2 from 0xbcad04 (task stack through 0x15b6ba8), sends up to 0x44 halfwords as 0x2c59xxxx words behind a 0x70000 header; the receiving part (possibly a viewfinder panel) is not identified. Each store completes one transfer at the next poll; the 1 ms poll is a model choice.",
+      "groups": [
+        {
+          "base": 4294111232,
+          "first": 0,
+          "channels": 5,
+          "irq": 90
+        },
+        {
+          "base": 4294115328,
+          "first": 5,
+          "channels": 3,
+          "irq": 91
+        }
+      ],
+      "poll_ticks": 48000
+    },
+    "zone_statistics": {
+      "zone_sums": [
+        144736,
+        383321,
+        33695
+      ],
+      "exposure": {
+        "select": 4,
+        "low": 29,
+        "high": 30,
+        "reference": 1566,
+        "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2 (same X-Processor Pro units and X-Trans III read-out): Section 6 0x17f67f4 builds the register-bus block 0x1a36c40 that 0xc35254 sends with frame count 8 (0x16b76fc): in REC eight writes to select 4, registers 0x1d..0x24, the u16 value repeated four times as low/high byte pairs (0x1d low, 0x1e high). The value grows as the scene darkens (emulator wall/half/quarter/black pictures 1566/2951/3843/3890; value x radiance about constant, capped at 3890), and the camera holds 3936 with the lens cap on and 3316/3207 in two lit live-view dumps: an integration time. Declared approximation, not measured: the zone sums scale linearly with it, and 1566, the value the AE reaches on the emulated wall picture whose sums are the measured ones, is the reference at which the declared sums hold."
+      },
+      "buffers": [
+        {
+          "output": 464,
+          "asset": "xt20-211-statistics-window",
+          "sha256": "63ffb961adf0066f4c80ec5ea5e35c521cea2780edf88e5fa3e016d91bc3f7c0",
+          "light_words": [
+            0,
+            2,
+            4,
+            8,
+            10,
+            12,
+            16,
+            18,
+            20,
+            24,
+            26,
+            28,
+            32,
+            34,
+            36,
+            40,
+            42,
+            44,
+            48,
+            50,
+            52,
+            56,
+            58,
+            60,
+            64,
+            66,
+            68
+          ],
+          "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2 (same X-Processor Pro units and X-Trans III read-out): Measured: the second statistics window buffer (+0x1d0, 0x3f481360 in the first half, 80 u32) of the same s2 REC capture, first half, copied unchanged. Words 0/2/4 are red/green/blue sums of a window of about 4.4 zones (641739 / 1700693 / 150556); nine smaller windows follow at stride 8 (red, green, blue at +0/+2/+4), and word 74 reads 365..368 in every scene. On the XP4 board (previous lens inputs) this buffer alone moves AE record field +0x10e (setter 0xd289dc, struct 0x1d09168) from -595 to 196 at the 170M write (camera s2: 53, offset as the zone-sum fields); the coarse 8x8 planes (+0x2670), the 256-bin histogram (+0x3290) and the other buffers left the record unchanged. The declared light sums are the red/green/blue words +0/+2/+4 of records 0..8 (word indices 0, 2, 4 .. 64, 66, 68), which follow the scene light like the zone sums; record 9's word 74 reads 365..368 in every scene and is not a light sum, and every other word is 0."
+        }
+      ],
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2 (same X-Processor Pro units and X-Trans III read-out): Measured mean zone sums, uniform scene: X-T20 2.11 REC live view of an evenly lit wall (s2, 2026-10-29). The statistics engine 0xfff54000 writes twelve buffers per frame into one of two halves 0x3690 apart (+0x10); the zone sums buffer (+0x1cc, 0x3f480360 in the first half) holds four 16x16 planes of u32: red, green (about 2.6 times red, probably both green sites), blue, and a plane of zeros. Both halves of the capture agree within 1%: mean 144736 / 383321 / 33695 / 0 (green zones 228289..478805: vignetting). Section 6 0x1698dd0 takes each completion as the half just written and alternates its pointer 0x1bc6310 without reprogramming the engine's buffer words; the engine keeps alternating across the firmware's per-frame restarts (with a restart from the first half, only the first half was ever written in the emulator, while the camera fills both). Declared uniform: every zone holds the mean."
+    },
+    "live_view_image": {
+      "unit": 4294270976,
+      "lines": 640,
+      "ycbcr": [
+        73,
+        114,
+        138
+      ],
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2 (same X-Processor Pro units and X-Trans III read-out): Measured, uniform scene: X-T20 2.11 REC live view of the evenly lit wall (s2, 2026-10-29), the same capture as zone_statistics. Live-view output unit 1 (0xfff56000) holds the buffer address at +0xc0 and the line width at +0xc4 (0x2d0 = 720 pixels); on the XP4 board the firmware moves +0xc0 through 0xa7d6000 + 0x180000*k (k < 4) between frames and the display output scans out the buffer finished last. The camera's four buffers hold 720x480 packed 4:2:2 (Y0 Y1 Cb Cr, stride 1440): mean Y 73 (sd 26: texture and vignetting), Cb 114, Cr 138 in every buffer; with the lens cap on (s1) Y is 0 and Cb/Cr 128, so the range is full. Declared uniform: every pixel holds the means. The image the camera keeps below line 480 is not written. X-Pro2: 640 lines declared, the height of the 960 x 640 rear-panel frame the firmware scans out; with the X-T20's 480 the lower third of the emulated panel stayed empty. The line width comes from the unit's +0xc4 as programmed.",
+      "film": {
+        "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2 (same X-Processor Pro units and X-Trans III read-out): Declared, inverted from the measurement above. X-T20 2.11's MAIN pipeline reprograms the color unit 0xfff47000 from its parameter structure (0x1a52198) before every live-view frame (caller 0x156ade0, every 880000 ticks; the copies at 0xfffac000 and 0xfffa9000 receive no writes in REC), so the live-view image is developed with the words the unit holds. The scene is the 14-bit linear light (R, G, B) that the PROVIA film words the firmware programs by default turn into the measured Y 73, Cb 114, Cr 138 at the live AUTO white balance the firmware converges to for the declared zone statistics (gains 1138, 604, 1096). Another film simulation or white balance changes the image from there; the camera's film, white balance and live gains at the measurement were not recorded, so this inversion is declared, not measured.",
+        "linear_rgb": [
+          1015,
+          764,
+          577
+        ],
+        "white_balance_reference": [
+          1138,
+          604,
+          1096
+        ]
+      }
+    },
+    "sensor_frame": {
+      "profile": "xpp-declared-virtual-scene-linear-srgb-xtrans-u16-v1",
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2 (same X-Processor Pro units and X-Trans III read-out): Declared approximation, not measured: the still read-out writes the declared virtual scene through the profile's linear response as X-Trans u16 samples, in the buffer and geometry the firmware programs."
+    },
+    "still_development": {
+      "profile": "xpp-declared-xtrans-nearest-fff47-film-relative-wb-422-v1",
+      "developer": 4294541312,
+      "resizer": 4294717440,
+      "source_phase": [
+        2,
+        2
+      ],
+      "color": 4294209536,
+      "white_balance_reference": [
+        734,
+        604,
+        2284
+      ],
+      "basis": "Borrowed from the X-T20 2.11 board (xt20-discovery), not measured on the X-Pro2 (same X-Processor Pro units and X-Trans III read-out): Declared approximation, not measured. X-T20 2.11 develops the read-out on 0xfff98000 (step marker 0x6023320: source +0x08 and stride +0x0c, size +0x14, mode +0x18, destination +0x1c and stride +0x20) and scales the picture on 0xfffc3000 (step marker 0x6023330: sizes +0x08/+0x10/+0x14, steps +0x18/+0x1c, source +0xc0/+0xc4, destination +0xc8/+0xcc, format +0x100). The first resizer job writes the packed 4:2:2 picture that the JPEG encoder reads at 0x80000000. The development source starts 16 lines into the read-out buffer, at X-Trans site (2, 2). The color is that of the color unit 0xfff47000, whose words a PROVIA and a Velvia shot program differently: the encodings of the X70 film stage at the X70 offset minus 0x100, with the curve widths of +0xa58 (inferred from the curve's slope joints). White balance is relative: the scene renders neutral at the reference gains, the AUTO white balance this body's firmware programs (+0x100/+0x104) for the declared zone statistics, and other programmed gains act by their ratio to it."
+    }
+  }
+}

@@ -1288,6 +1288,12 @@
                 { "offset": 0, "mask": 1 }
               ],
               "basis": "Unit at 0xfff7d000 of X-T20 2.11 section 6: the driver's stop 0x156704c writes 0 to +0x00 and polls +0x00 through 0x1567064 until it reads 1, and 0x156707c follows it. The unit is stopped inside the section-6 worker whose state block is 0x1a5c444 (0x1566d6c from 0x16b2aa4 and 0x1566f54 from 0x16b2adc); moving the auto mode selector lever to AUTO stops it (strict graph board, 2026-11-04). Its name and what it computes are unknown. The words read back their last write and start at 0; +0x00 bit 0 is the only status bit seen waited for and is declared idle. No interrupt, DMA or data is modeled."
+            },
+            {
+              "base": 4294340608,
+              "size": 4096,
+              "idle_bits": [],
+              "basis": "Display unit at 0xfff67000, after display output 1 (0xfff64000-0xfff67000), as word registers that read back their last write. X-Pro2 5.11 0xb6d440 reads +0x04 (bit 0 set skips the set-up) and programs +0x08..+0x14 (0xb6d450..0xb6d7d4) when VIEW MODE selects the second viewfinder mode; the X-T20 2.11 board does not reach it before REC. Its role (EVF output path) and any status law are not established."
             }
           ],
           "imaging_statistics": {
@@ -1338,7 +1344,8 @@
               }
             ],
             "period_ticks": 800000,
-            "basis": "Imaging frame sync of X-T20 2.11 section 5. 0xc3fd10..0xc401b4 program the timing words +0x04..+0x58; +0x00 takes bit 1 from 0xc3fc98, bits 0, 1 and 4 from 0xc3fcb8 and loses bit 1 in 0xc3fce0, and seg6 0x16b91bc clears bit 0 and waits until it reads set while bit 1 may be clear, so bit 0 is a frame flag set every frame from tick zero; the other bits read back, and whether they gate the frames is not known. The frame interrupt words are imaging control +0x140 (enable, written by 0xc35a08) and +0x144 (status, write 1 to clear, 0xc359b4) with bits 0, 8 and 16. 0xd09dc8 connects frame source n to descriptor row byte 0xf67188 + 3n and handler word 0xf64858 + 4n: source 0 is row 0x2a (interrupt 100, level) with handler 0xd099ec, which clears status bit 8; source 1 is row 0x2c (interrupt 102, edge) with handler 0xd09958, which clears bit 0. Row 0x2b (interrupt 101, bit 16) has no handler word and is not modeled. Without interrupt 102 the recording start-up never receives completion 0x11cd; without 100, REC re-entry after a USB session stops after step 0x02010200 (observed in an independent X-T20 emulator). Both sources latch on the same frame tick; the phase between them is not known. The period is an assumed 60 Hz in 48 MHz timer ticks; what the timing words select is not modeled."
+            "flag_rearm_ticks": 2,
+            "basis": "Imaging frame sync of X-T20 2.11 section 5. 0xc3fd10..0xc401b4 program the timing words +0x04..+0x58; +0x00 takes bit 1 from 0xc3fc98, bits 0, 1 and 4 from 0xc3fcb8 and loses bit 1 in 0xc3fce0, and seg6 0x16b91bc clears bit 0 and waits until it reads set while bit 1 may be clear, so bit 0 is a frame flag set every frame from tick zero; the other bits read back, and whether they gate the frames is not known. The frame interrupt words are imaging control +0x140 (enable, written by 0xc35a08) and +0x144 (status, write 1 to clear, 0xc359b4) with bits 0, 8 and 16. 0xd09dc8 connects frame source n to descriptor row byte 0xf67188 + 3n and handler word 0xf64858 + 4n: source 0 is row 0x2a (interrupt 100, level) with handler 0xd099ec, which clears status bit 8; source 1 is row 0x2c (interrupt 102, edge) with handler 0xd09958, which clears bit 0. Row 0x2b (interrupt 101, bit 16) has no handler word and is not modeled. Without interrupt 102 the recording start-up never receives completion 0x11cd; without 100, REC re-entry after a USB session stops after step 0x02010200 (observed in an independent X-T20 emulator). Both sources latch on the same frame tick; the phase between them is not known. The period is an assumed 60 Hz in 48 MHz timer ticks; what the timing words select is not modeled. Re-set of the frame flag (flag_rearm_ticks): X-Pro2 5.11 0x158edac clears +0x00 bit 0 (0xafe65c) and then reads it at most 12 times (0xafe624) before failing with 0x86, and its caller 0x16ca35c repeats the whole live-view sensor set-up until it passes. A flag that only frames set (every 800000 ticks) passes only when a frame edge falls inside those reads, so the start-up depended on instruction timing (card-films7/8 never reached REC). The bit therefore reads set again shortly after it is cleared; 2 ticks is an assumption, not measured."
           },
           "reset_gates": {
             "base": 4293959680,
@@ -1396,6 +1403,14 @@
               "clear_bits": [{ "offset": 8192, "mask": 268435456 }],
               "scanout": { "output": 0, "period_ticks": 800000 },
               "basis": "Output 1 of the display controller, 0xfff64000-0xfff67000, as word registers that read back their last write. Two status laws from X-T20 2.11 seg5: 0xca37ac saves +0, writes bit 16, clears it and polls until bit 16 reads set before restoring the saved word with bit 16; 0xca9df0 sets bit 28 of +0x2000 and polls until it reads clear. Both requests complete at once; the controller's real latency (likely one frame) is not measured. Output 0 at 0xfff59000 follows the same bit-16 law in 0xca37ac but is not exercised up to REC and is not declared. Scanout: the commit routine 0xca5a0c copies its shadow block to the OSD layer group (+0x200 layer enable bits; four origins +0x210, sizes +0x220 and buffers +0x230). Camera RAM (live-service reads 2026-10-29) holds the same layer as enable 1, size 0x2cf01df and buffer 0x384d000 in REC and 0x354d000 in the menu, with 720 x 480 premultiplied RGBA buffers at a 2880-byte pitch. The same routine copies the video layer: format +0x010, size +0x02c, buffer +0x030. Camera REC holds format 0x333 (packed 4:2:2 Y0 Y1 Cb Cr, 720 x 480) with the live-view buffer 0xa7d6000 and control word +0 = 0x1010105; the emulated firmware writes 0x1010101 before REC and 0x1010105 on entering REC while +0x030 cycles through the live-view buffers, so +0 bit 2 is the video enable. The output is captured as host output 0 (the rear panel) at the frame period: OSD layers over the video layer when bit 2 is set, otherwise over black. The video conversion is BT.601 limited range (the shared raster law, not measured) and keeps the OSD buffers' blue-first byte order."
+            },
+            {
+              "base": 4294283264,
+              "size": 4096,
+              "set_bits": [{ "offset": 0, "mask": 65536 }],
+              "clear_bits": [],
+              "scanout": { "output": 1, "period_ticks": 800000 },
+              "basis": "Output 0 of the X-T20 display controller at 0xfff59000. The register window covers the output-0 accesses in X-T20 2.11, with the highest observed offset +0xc0c (0xca29c8); the separate body register block at 0xfff5b000 is outside this window. The stock output-0 path waits for bit 16 at +0 to read set (0xca37ac). No output-0 bit-28 status at +0x2000 is modeled. Status requests complete immediately; controller latency is not measured. Registers start at their default values and change only through firmware MMIO, so this path remains inactive until firmware programs it. Scanout is attached to host output 1 to observe it separately; physical panel identity and panel-specific color behavior are unchecked. Ported from upstream fujimod bc714c9b."
             }
           ]
         },

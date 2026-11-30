@@ -722,6 +722,7 @@ fn nodes(
                 "frame_lines": sync.sources.iter()
                     .map(|s| json!([s.status_bit / 8, s.irq_route])).collect::<Vec<_>>(),
                 "period_ticks": frame_period(sync.period_ticks),
+                "flag_rearm_ticks": sync.flag_rearm_ticks,
             }),
         );
     }
@@ -746,6 +747,46 @@ fn nodes(
                     "label": card.format.label,
                 },
                 "files": {}, "irq": sd.irq_route, "reset_channel": sd.reset_channel,
+            }),
+        );
+        // Channels with nothing attached keep the card slot's host timing; their
+        // formatted card is never reached, since no command gets a response.
+        for (index, idle) in reset.idle_sd_hosts.iter().enumerate() {
+            if idle.host == sd.base {
+                return Err("an idle SD host repeats the card slot's channel".into());
+            }
+            node(
+                format!("sd-idle{index}"),
+                json!({
+                    "kind": "sd",
+                    "options": {
+                        "base": idle.host, "register_offset": idle.register_offset,
+                        "transfer_ticks": sd.transfer_ticks, "clock_ticks": sd.clock_ticks,
+                        "reset_ticks": sd.reset_ticks, "rca": card.rca, "ram_bytes": ram_bytes,
+                        "high_speed": false, "ram_banks": ram_banks,
+                    },
+                    "format": {
+                        "sectors": card.sectors, "max_dirty_sectors": 1 << 21,
+                        "partition_start": card.format.partition_start,
+                        "sectors_per_cluster": card.format.sectors_per_cluster,
+                        "label": card.format.label,
+                    },
+                    "files": {}, "irq": idle.irq, "present": false,
+                }),
+            );
+        }
+    } else if !reset.idle_sd_hosts.is_empty() {
+        return Err("idle SD hosts require the SD map and a card slot input".into());
+    }
+    if let Some(unit) = &reset.transmit_unit {
+        node(
+            "transmit-unit".into(),
+            json!({
+                "kind": "transmit-sink",
+                "groups": unit.groups.iter().map(|g| json!({
+                    "base": g.base, "first": g.first, "channels": g.channels, "irq": g.irq,
+                })).collect::<Vec<_>>(),
+                "poll_ticks": unit.poll_ticks,
             }),
         );
     }

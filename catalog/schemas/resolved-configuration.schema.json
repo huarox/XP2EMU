@@ -12187,6 +12187,15 @@
           "description": "Declared basis.",
           "type": "string"
         },
+        "flag_rearm_ticks": {
+          "description": "Ticks after which a frame flag (+0x00 bit 0) the firmware cleared reads set again, besides the frames setting it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "interrupts": {
           "description": "Address of the frame interrupt enable word; the status word follows.",
           "format": "uint64",

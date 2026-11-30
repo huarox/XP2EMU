@@ -106,6 +106,13 @@
           },
           "type": "array"
         },
+        "idle_sd_hosts": {
+          "description": "Declared SD host channels with nothing attached.",
+          "items": {
+            "$ref": "#/$defs/ResetIdleSdHost"
+          },
+          "type": "array"
+        },
         "idle_serial_ports": {
           "description": "Declared serial ports with nothing attached: every byte received\nreads 0xff.",
           "items": {
@@ -305,6 +312,17 @@
             }
           ],
           "description": "Declared temperature input."
+        },
+        "transmit_unit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResetTransmitUnit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Declared transmit unit with nothing attached."
         },
         "usb_cable": {
           "anyOf": [
@@ -1095,6 +1113,43 @@
         "registers",
         "select_mask",
         "width"
+      ],
+      "type": "object"
+    },
+    "ResetIdleSdHost": {
+      "additionalProperties": false,
+      "description": "Declared SD host channel with nothing attached: its SDHCI bank answers,\nbut no card or SDIO module responds to commands.",
+      "properties": {
+        "basis": {
+          "description": "Declared basis.",
+          "type": "string"
+        },
+        "host": {
+          "description": "Channel base address (the wrapper; reset at +0).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "irq": {
+          "description": "Interrupt route of the channel, when declared.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "register_offset": {
+          "description": "Offset of the SDHCI bank from the channel base.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "basis",
+        "host",
+        "register_offset"
       ],
       "type": "object"
     },
@@ -2898,6 +2953,72 @@
       "required": [
         "basis",
         "millicelsius"
+      ],
+      "type": "object"
+    },
+    "ResetTransmitUnit": {
+      "additionalProperties": false,
+      "description": "Declared transmit unit: channels that take words through a data register\nand complete each store as one transfer, with nothing attached.",
+      "properties": {
+        "basis": {
+          "description": "Declared basis.",
+          "type": "string"
+        },
+        "groups": {
+          "description": "Channel groups: window base, first channel, channel count, interrupt.",
+          "items": {
+            "$ref": "#/$defs/ResetTransmitUnitGroup"
+          },
+          "type": "array"
+        },
+        "poll_ticks": {
+          "description": "Ticks between completion polls.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "basis",
+        "groups",
+        "poll_ticks"
+      ],
+      "type": "object"
+    },
+    "ResetTransmitUnitGroup": {
+      "additionalProperties": false,
+      "description": "One channel group of a declared transmit unit.",
+      "properties": {
+        "base": {
+          "description": "Window base of the group; channel k of it is at base + 0x20 * k.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "channels": {
+          "description": "Channels in the group.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first": {
+          "description": "Number of the group's first channel.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "irq": {
+          "description": "Interrupt line of the group.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "base",
+        "first",
+        "channels",
+        "irq"
       ],
       "type": "object"
     },
