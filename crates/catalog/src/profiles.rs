@@ -1518,6 +1518,10 @@ pub struct FrameSync {
     pub interrupts: u64,
     /// Frame period in device ticks.
     pub period_ticks: u64,
+    /// Ticks after which a frame flag (+0x00 bit 0) the firmware cleared
+    /// reads set again, besides the frames setting it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag_rearm_ticks: Option<u64>,
     /// Declared size.
     pub size: u64,
     /// Sources every frame latches.

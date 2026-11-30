@@ -257,6 +257,11 @@ impl Aperture {
     pub fn contents(&self) -> Contents {
         self.contents.lock().unwrap().clone()
     }
+    /// Medium offsets of the 4 KiB granules whose bytes now differ from the
+    /// supplied image.
+    pub fn rewritten(&self) -> Vec<u64> {
+        self.contents.lock().unwrap().overlay.keys().map(|index| index * GRANULE).collect()
+    }
     fn restore_audit(&self, audit: ReadAudit) -> Result<(), String> {
         self.check_audit(&audit)?;
         *self.reads.lock().unwrap() = audit;
@@ -325,8 +330,19 @@ pub struct FlashController {
     received: Option<u8>,
     array_write: Option<(u8, ArrayWrite)>,
     asserted: bool,
+    /// Completed array writes, (erase, medium offset, size), for diagnostics;
+    /// not part of the device state.
+    writes: Vec<(bool, u64, u64)>,
 }
 impl FlashController {
+    /// Completed erases and page programs so far: (erase, offset, size).
+    pub fn array_writes(&self) -> &[(bool, u64, u64)] {
+        &self.writes
+    }
+    /// Granules whose contents now differ from the supplied image.
+    pub fn rewritten(&self) -> Vec<u64> {
+        self.aperture.rewritten()
+    }
     pub fn new(
         options: Options,
         aperture: Arc<Aperture>,
@@ -355,6 +371,7 @@ impl FlashController {
             received: None,
             array_write: None,
             asserted: false,
+            writes: Vec::new(),
         })
     }
     /// Medium window of a chip select: each takes half the aperture.
@@ -628,6 +645,7 @@ impl Device for FlashController {
             self.aperture
                 .apply(write.offset, write.erase, &write.program);
             let size = write.erase.unwrap_or(write.program.len() as u64);
+            self.writes.push((write.erase.is_some(), write.offset, size));
             cx.record(Record::new(
                 if write.erase.is_some() {
                     "X-Processor Pro flash erase complete"

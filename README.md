@@ -1,3 +1,31 @@
+# XP2EMU
+
+An X-Pro2 board for the XPP emulator in [justjake/fujimod](https://github.com/justjake/fujimod). Everything below the line is upstream's README.
+
+## What the X-Pro2 board does today
+
+| Area | State |
+| --- | --- |
+| Boot ROM phase | The real X-Processor Pro boot ROM loads `ffsys.bin` and `ffboot.bin` from an emulated FAT32 card, including fragmented files (`xpp_rom_start --fragment`). |
+| Cold start from SD | Stock 5.11 reaches the REC screen. |
+| Live view | The live-view plane, AE and the HUD draw on the 960x640 panel. The scene is one flat color for now. |
+| Keys | Named key map (`examples/xpro2-511-keys.json`) and a browser console (`xpp_console`). |
+| Not yet | Taking stills, dials, EVF/OVF switching, playback from card files. |
+
+## Running it
+
+No firmware is included. Bring your own official Fujifilm update file (`FWUP0008.DAT` for 5.11) and, for the ROM phase, your own boot ROM dump.
+
+```sh
+# Cold start of a card image to REC
+cargo run --release -p fujimod-emulator-boot --example xpp_card_start --     --configuration xpro2-511 --card ffboot.bin --update FWUP0008.DAT     --instructions 2000000000 --out OUT
+
+# Browser console with LCD and keys on 127.0.0.1:8640
+cargo run --release -p fujimod-emulator-boot --example xpp_console --     --configuration xpro2-511 --overlay xpro2-511-rec     --card ffboot.bin --update FWUP0008.DAT --port 8640
+```
+
+---
+
 # FujiMod
 
 This repo contains open source tooling that can help developers access camera

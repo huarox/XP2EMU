@@ -1,0 +1,47 @@
+{
+  "$schema": "https://fujimod.com/schemas/body.schema.json",
+  "schema": 1,
+  "id": "xpro2",
+  "soc_id": "xpp",
+  "dram_bytes": 1073741824,
+  "nand": null,
+  "sensor": null,
+  "lens": null,
+  "display": null,
+  "microcontroller": null,
+  "power_control": null,
+  "card_slot": null,
+  "control_bus_chips": [],
+  "connections": [
+    {
+      "id": "flash-storage",
+      "kind": "control",
+      "signals": []
+    }
+  ],
+  "parts": [
+    "xpro2-flash"
+  ],
+  "wiring": [
+    {
+      "source_id": "flash-controller",
+      "target_id": "xpro2-flash",
+      "signal": "storage"
+    }
+  ],
+  "hardware": {
+    "serial_attachments": [],
+    "gpio_feedback": [],
+    "keypad_samples": {},
+    "thermal_connection_ids": [],
+    "profiles": {
+      "xpro2-discovery": {
+        "dram_basis": "Camera MMU first-level table (X-Pro2 5.11, 0x108000 in the service-mode RAM image read over FF80, 2026-11-03): virtual 0-0x3fffffff is mapped as memory, and the imaging pools at 0x1149d000..0x1293a000 (0xbb93c0) need main memory above 256 MiB. On SD boot that holds only with DRAM parameter block B (flash 0xa84), which enables both ranks. The second bank at 0x80000000 is the SoC's; no RAM population was measured.",
+        "encoders": [],
+        "limits": [
+          "The command dials are not declared: their GPIO pads on the X-Pro2 are not mapped."
+        ]
+      }
+    }
+  }
+}

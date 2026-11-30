@@ -2,7 +2,7 @@
 //! The caller supplies checked wiring, assets, and physical contact inputs.
 use crate::{
     adc, blocks, boot, clocks, display, dram, encoder, face, flash, i2c, imaging, jpeg, keys, lens,
-    power, resets, sd, serial, shutter, statistics, sync, timer,
+    power, resets, sd, serial, shutter, sink, statistics, sync, timer,
 };
 use fujimod_emulator::board::{
     self, Board, InterruptMap, InterruptRegisters,
@@ -191,6 +191,9 @@ pub enum Model {
         /// Reset-gate channel of this slot; requires a reset-gates node.
         #[serde(default)]
         reset_channel: Option<usize>,
+        /// Whether anything is attached; an empty channel's commands time out.
+        #[serde(default = "attached")]
+        present: bool,
     },
     Timer {
         base: u64,
@@ -266,6 +269,11 @@ pub enum Model {
         irq: u32,
         run_ticks: u64,
     },
+    /// A transmit unit whose channels take words through a data register.
+    TransmitSink {
+        groups: Vec<sink::Group>,
+        poll_ticks: u64,
+    },
     Hdmi {
         base: u64,
     },
@@ -337,6 +345,8 @@ pub enum Model {
         interrupts: u64,
         frame_lines: Vec<(usize, u32)>,
         period_ticks: u64,
+        #[serde(default)]
+        flag_rearm_ticks: Option<u64>,
     },
     /// X-mount lens on its serial port; follows the GPIO and reset-gate nodes.
     Lens {
@@ -539,6 +549,10 @@ fn hex(text: &str) -> Result<Vec<u8>, String> {
         .collect()
 }
 
+fn attached() -> bool {
+    true
+}
+
 pub fn build(
     graph: factory::Graph,
     spec: Spec,
@@ -566,6 +580,15 @@ pub fn build(
         .iter()
         .find_map(|n| match n.model {
             Model::Lens { port, .. } => Some(lens::LensLink::new(port)),
+            _ => None,
+        })
+        .transpose()?;
+    // The transmit unit's data registers, which the PL330 also stores into.
+    let sink_link = spec
+        .nodes
+        .iter()
+        .find_map(|n| match &n.model {
+            Model::TransmitSink { groups, .. } => Some(sink::SinkLink::new(groups.clone())),
             _ => None,
         })
         .transpose()?;
@@ -710,6 +733,7 @@ pub fn build(
                 files,
                 irq,
                 reset_channel,
+                present,
             } => {
                 let files = files
                     .into_iter()
@@ -722,7 +746,7 @@ pub fn build(
                     .collect::<Result<Vec<_>, String>>()?;
                 let card = fujimod_emulator_storage::fat::format(&format, &files)?;
                 let contacts =
-                    fujimod_emulator_devices::parts::card_contacts::Contacts::new(true, false);
+                    fujimod_emulator_devices::parts::card_contacts::Contacts::new(present, false);
                 let base = options.base;
                 card_contacts.insert(node.name.clone(), contacts.clone());
                 let mut model = sd::Controller::new(
@@ -992,6 +1016,18 @@ pub fn build(
                     external.clone(),
                 )?))
             }
+            Model::TransmitSink { poll_ticks, .. } => {
+                let model = sink::Sink::new(
+                    sink_link.as_ref().ok_or("Missing transmit unit link")?,
+                    poll_ticks,
+                )?;
+                let windows = model
+                    .windows()
+                    .into_iter()
+                    .map(|(base, size)| Mapping { base, size })
+                    .collect();
+                devices.register_windows(windows, Box::new(model))?
+            }
             Model::Face {
                 base,
                 irq,
@@ -1157,6 +1193,7 @@ pub fn build(
                 interrupts,
                 frame_lines,
                 period_ticks,
+                flag_rearm_ticks,
             } => devices.register_windows(
                 vec![
                     Mapping {
@@ -1168,12 +1205,10 @@ pub fn build(
                         size: sync::INTERRUPT_WINDOW,
                     },
                 ],
-                Box::new(sync::Generator::new(
-                    base,
-                    interrupts,
-                    frame_lines,
-                    period_ticks,
-                )?),
+                Box::new(
+                    sync::Generator::new(base, interrupts, frame_lines, period_ticks)?
+                        .with_flag_rearm(flag_rearm_ticks)?,
+                ),
             )?,
             Model::Lens {
                 port,
@@ -1313,6 +1348,11 @@ pub fn build(
                     std::iter::once(Arc::new(Source(source)) as Arc<dyn pl330::Source>)
                         .chain(
                             lens_link
+                                .iter()
+                                .map(|link| Arc::new(link.clone()) as Arc<dyn pl330::Source>),
+                        )
+                        .chain(
+                            sink_link
                                 .iter()
                                 .map(|link| Arc::new(link.clone()) as Arc<dyn pl330::Source>),
                         )

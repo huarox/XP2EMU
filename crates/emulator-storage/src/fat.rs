@@ -25,6 +25,24 @@ pub struct Options {
     pub label: String,
     #[serde(default)]
     pub read_only_files: Vec<String>,
+    /// Stores one file's clusters in several extents instead of one run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fragment: Option<Fragment>,
+}
+
+/// A fragmented layout for one file: its clusters split into `extents`
+/// nearly equal runs with `gap_clusters` free clusters before each later run;
+/// with `reversed`, the runs are stored last-first on the card, so the chain
+/// jumps backwards. Card-reader tests use it to check that a reader follows
+/// the FAT chain instead of assuming a contiguous file.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Fragment {
+    pub path: String,
+    pub extents: u32,
+    pub gap_clusters: u32,
+    #[serde(default)]
+    pub reversed: bool,
 }
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -34,8 +52,7 @@ pub enum CardEntryKind {
     File,
     Directory,
 }
-#[derive(Clone, Debug, Serialize)]
-#[derive(tsify::Tsify)]
+#[derive(Clone, Debug, Serialize, tsify::Tsify)]
 #[tsify(hashmap_as_object, missing_as_null)]
 pub struct CardEntry {
     pub name: String,
@@ -627,19 +644,47 @@ pub fn format(options: &Options, files: &[(String, Vec<u8>)]) -> Result<Card, St
             parent = current;
         }
         let count = payload.len().div_ceil(cluster_bytes) as u32;
-        let first = if count == 0 { 0 } else { next };
-        if next as u64 + count as u64 > clusters as u64 + 2 {
+        // The file's clusters in chain order; contiguous unless fragmented.
+        let fragment = options
+            .fragment
+            .as_ref()
+            .filter(|f| normalize_path(&f.path, false).is_ok_and(|p| p == path));
+        let (chain, used) = match fragment {
+            Some(f) if count > 0 => {
+                let extents = f.extents.clamp(1, count);
+                let sizes: Vec<u32> = (0..extents)
+                    .map(|i| count / extents + u32::from(i < count % extents))
+                    .collect();
+                // Card order of the runs: chain order, or last-first.
+                let order: Vec<usize> = if f.reversed {
+                    (0..sizes.len()).rev().collect()
+                } else {
+                    (0..sizes.len()).collect()
+                };
+                let mut starts = vec![0u32; sizes.len()];
+                let mut at = next;
+                for (n, &run) in order.iter().enumerate() {
+                    if n > 0 {
+                        at += f.gap_clusters;
+                    }
+                    starts[run] = at;
+                    at += sizes[run];
+                }
+                let chain: Vec<u32> = sizes
+                    .iter()
+                    .zip(&starts)
+                    .flat_map(|(&size, &start)| start..start + size)
+                    .collect();
+                (chain, at - next)
+            }
+            _ => ((next..next + count).collect(), count),
+        };
+        let first = chain.first().copied().unwrap_or(0);
+        if next as u64 + used as u64 > clusters as u64 + 2 {
             return err("Files exceed FAT32 volume");
         }
-        for cluster in next..next + count {
-            fat.insert(
-                cluster,
-                if cluster + 1 < next + count {
-                    cluster + 1
-                } else {
-                    0x0fffffff
-                },
-            );
+        for (i, &cluster) in chain.iter().enumerate() {
+            fat.insert(cluster, chain.get(i + 1).copied().unwrap_or(0x0fffffff));
         }
         let (short, records) =
             long_names::records(leaf, reserved.entry(parent.clone()).or_default())?;
@@ -655,16 +700,13 @@ pub fn format(options: &Options, files: &[(String, Vec<u8>)]) -> Result<Card, St
                 payload.len() as u32,
             ),
         )?;
-        if count > 0 {
-            for (i, chunk) in payload.chunks(65536 * 512).enumerate() {
-                card.write_bytes(
-                    (start + relative_data + (first - 2) * spc) as u64 * 512
-                        + (i * 65536 * 512) as u64,
-                    chunk,
-                )?;
-            }
+        for (chunk, &cluster) in payload.chunks(cluster_bytes).zip(&chain) {
+            card.write_bytes(
+                (start + relative_data + (cluster - 2) * spc) as u64 * 512,
+                chunk,
+            )?;
         }
-        next += count;
+        next += used;
     }
     if next - 2 > clusters {
         return err("Directories exceed FAT32 volume");
@@ -697,7 +739,35 @@ mod tests {
             sectors_per_cluster: 64,
             label: "CAMERA".into(),
             read_only_files: Vec::new(),
+            fragment: None,
         }
+    }
+    #[test]
+    fn a_fragmented_file_follows_its_chain_backwards_through_gaps() {
+        // Six 32 KiB clusters in three runs, stored last-first with two free
+        // clusters between runs: chain 11, 12, 7, 8, 3, 4.
+        let content: Vec<_> = (0..6 * 32768).map(|n| (n * 7 / 3) as u8).collect();
+        let mut options = options();
+        options.fragment = Some(Fragment {
+            path: "FFBOOT.BIN".into(),
+            extents: 3,
+            gap_clusters: 2,
+            reversed: true,
+        });
+        let card = format(&options, &[("FFBOOT.BIN".into(), content.clone())]).unwrap();
+        let reader = Reader::new(&card).unwrap();
+        assert_eq!(reader.read("FFBOOT.BIN", MAX_BYTES).unwrap(), content);
+        let fat = |cluster: u64| {
+            let mut word = [0; 4];
+            card.read_bytes((8192 + 32) * 512 + cluster * 4, &mut word).unwrap();
+            u32::from_le_bytes(word)
+        };
+        let chain = [11, 12, 7, 8, 3, 4];
+        for pair in chain.windows(2) {
+            assert_eq!(fat(pair[0]), pair[1] as u32);
+        }
+        assert_eq!(fat(4), 0x0fffffff);
+        assert_eq!([fat(5), fat(6), fat(9), fat(10)], [0; 4]);
     }
     #[test]
     fn nested_files_empty_files_tree_and_observation() {
@@ -829,6 +899,7 @@ mod input_tests {
             sectors_per_cluster: 64,
             label: "TEST".into(),
             read_only_files: vec!["/KODACH~1.JSO".into()],
+            fragment: None,
         };
         let card = format(&options, &[("KODACH~1.JSO".into(), b"recipe".to_vec())]).unwrap();
         let reader = Reader::new(&card).unwrap();

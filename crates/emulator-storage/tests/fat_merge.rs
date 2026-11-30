@@ -8,6 +8,7 @@ fn merge_preserves_valid_preallocation_and_releases_it_on_replacement() {
         sectors_per_cluster: 1,
         label: "MERGE".into(),
         read_only_files: Vec::new(),
+        fragment: None,
     };
     let mut card = format(&options, &[("A.BIN".into(), vec![37; 1536])]).unwrap();
     let boot = card.sector(2048).unwrap();

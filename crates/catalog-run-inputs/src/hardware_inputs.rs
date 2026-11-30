@@ -922,6 +922,55 @@ pub struct IdleSerialPort {
     pub port: u64,
 }
 
+/// Declared SD host channel with nothing attached: its SDHCI bank answers,
+/// but no card or SDIO module responds to commands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "ResetIdleSdHost"))]
+pub struct IdleSdHost {
+    /// Declared basis.
+    pub basis: String,
+    /// Channel base address (the wrapper; reset at +0).
+    pub host: u64,
+    /// Offset of the SDHCI bank from the channel base.
+    pub register_offset: u64,
+    /// Interrupt route of the channel, when declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub irq: Option<u32>,
+}
+
+/// Declared transmit unit: channels that take words through a data register
+/// and complete each store as one transfer, with nothing attached.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "ResetTransmitUnit"))]
+pub struct TransmitUnit {
+    /// Declared basis.
+    pub basis: String,
+    /// Channel groups: window base, first channel, channel count, interrupt.
+    pub groups: Vec<TransmitUnitGroup>,
+    /// Ticks between completion polls.
+    pub poll_ticks: u64,
+}
+
+/// One channel group of a declared transmit unit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "ResetTransmitUnitGroup"))]
+pub struct TransmitUnitGroup {
+    /// Window base of the group; channel k of it is at base + 0x20 * k.
+    pub base: u64,
+    /// Number of the group's first channel.
+    pub first: usize,
+    /// Channels in the group.
+    pub channels: usize,
+    /// Interrupt line of the group.
+    pub irq: u32,
+}
+
 /// Declared uniform scene the imaging statistics engine sums.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1154,6 +1203,12 @@ pub struct HardwareReset {
     /// reads 0xff.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub idle_serial_ports: Vec<IdleSerialPort>,
+    /// Declared SD host channels with nothing attached.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub idle_sd_hosts: Vec<IdleSdHost>,
+    /// Declared transmit unit with nothing attached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transmit_unit: Option<TransmitUnit>,
     /// Declared scene for the imaging statistics engine's zone sums.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zone_statistics: Option<ZoneStatistics>,

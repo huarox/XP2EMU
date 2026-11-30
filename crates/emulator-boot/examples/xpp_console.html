@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XPP Console</title>
+<style>
+:root {{ --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #d9d7d0; --accent: #2f5d8a; }}
+@media (prefers-color-scheme: dark) {{
+  :root {{ --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #a3a29c; --line: #3a3936; --accent: #8fb6dc; }}
+}}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }}
+main {{ display: grid; gap: 16px; grid-template-columns: minmax(0, 960px) minmax(260px, 1fr); max-width: 1400px; margin: 0 auto; }}
+@media (max-width: 900px) {{ main {{ grid-template-columns: 1fr; }} }}
+section {{ background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }}
+iframe {{ display: block; width: 100%; aspect-ratio: 3 / 2; border: 0; background: #000; border-radius: 4px; }}
+h1 {{ font-size: 16px; margin: 0 0 8px; }}
+h2 {{ font-size: 13px; margin: 14px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }}
+form {{ display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin: 0 0 8px; }}
+label {{ display: grid; gap: 2px; font-size: 12px; color: var(--muted); }}
+input {{ width: 7.5em; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); font: inherit; }}
+button {{ padding: 5px 10px; border: 1px solid var(--accent); border-radius: 4px; background: var(--accent); color: var(--panel); font: inherit; cursor: pointer; }}
+button.quiet {{ background: transparent; color: var(--accent); }}
+code, .mono {{ font: 12px/1.4 ui-monospace, monospace; }}
+ol {{ margin: 0; padding-left: 18px; max-height: 220px; overflow: auto; }}
+p.status {{ margin: 8px 0 0; }}
+.keys {{ display: flex; flex-wrap: wrap; gap: 4px; }}
+.keys form {{ margin: 0; }}
+</style>
+<main>
+  <section>
+    <h1>LCD</h1>
+    <iframe src="/screen" title="LCD output"></iframe>
+    <p class="status mono">{status}</p>
+  </section>
+  <section>
+    <h1>Control</h1>
+    <form method="post" action="/run"><button>Run</button></form>
+    <form method="post" action="/pause"><button class="quiet">Pause</button></form>
+    <form method="post" action="/step"><label>Instructions<input name="instructions" value="10000000"></label><button class="quiet">Step</button></form>
+    <form method="post" action="/save"><button class="quiet">Save LCD</button></form>
+    <p class="status">Reload this page for fresh status.</p>
+
+    <h2>Keys</h2>
+    <div class="keys">{keys}</div>
+
+    <h2>ADC press</h2>
+    <p class="mono">Declared: {adc}</p>
+    <form method="post" action="/adc">
+      <label>Channel<input name="channel" value="3"></label>
+      <label>Sample<input name="sample" value="0"></label>
+      <label>Hold (instr.)<input name="hold" value="30000000"></label>
+      <button>Press</button>
+    </form>
+
+    <h2>GPIO</h2>
+    <p class="mono">Declared: {gpio}</p>
+    <form method="post" action="/gpio">
+      <label>Bank<input name="bank" value="0"></label>
+      <label>Pin<input name="pin" value="0"></label>
+      <label>Level<input name="level" value="0"></label>
+      <label>Hold (0 = keep)<input name="hold" value="30000000"></label>
+      <button>Set</button>
+    </form>
+
+    <h2>Memory</h2>
+    <form method="post" action="/peek"><label>Address<input name="address" value="0x109ce20"></label><button class="quiet">Peek 16</button></form>
+    <form method="post" action="/poke"><label>Address<input name="address" value="0x0"></label><label>Word<input name="value" value="0x0"></label><button class="quiet">Poke</button></form>
+
+    <h2>Log</h2>
+    <ol class="mono">{log}</ol>
+  </section>
+</main>
+</html>
