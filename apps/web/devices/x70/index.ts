@@ -8,6 +8,7 @@ export const panel: DevicePanel = {
   ...(panelData as DevicePanel),
   combos: panelBootCombos(controls as PhysicalControls, ['sd', 'firmware_update', 'service']),
 };
-export const preview = new URL('./preview.png', import.meta.url).href;
+// No preview screenshot ships with this repository.
+export const preview: string | undefined = undefined;
 
 export const sdBoot = true;

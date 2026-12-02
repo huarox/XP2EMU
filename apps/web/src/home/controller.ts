@@ -532,7 +532,7 @@ export function startHome(
         const device = await loadDevice(first.firmware.model_asset);
         if (device)
           setState((s) => {
-            s.bodyPreview = `url(${device.preview})`;
+            s.bodyPreview = device.preview ? `url(${device.preview})` : '';
             s.previewCredit = device.previewCredit;
           });
       }
