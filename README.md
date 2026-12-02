@@ -9,19 +9,24 @@ An X-Pro2 board for the XPP emulator in [justjake/fujimod](https://github.com/ju
 | Boot ROM phase | The real X-Processor Pro boot ROM loads `ffsys.bin` and `ffboot.bin` from an emulated FAT32 card, including fragmented files (`xpp_rom_start --fragment`). |
 | Cold start from SD | Stock 5.11 reaches the REC screen. |
 | Live view | The live-view plane, AE and the HUD draw on the 960x640 panel. The scene is one flat color for now. |
-| Keys | Named key map (`examples/xpro2-511-keys.json`) and a browser console (`xpp_console`). |
-| Not yet | Taking stills, dials, EVF/OVF switching, playback from card files. |
+| Keys | Named key map (`examples/xpro2-511-keys.json`), `--key-at` presses by name (for example the Q menu), and a browser console (`xpp_console`). |
+| EVF and OVF | A VIEW MODE flick switches the firmware to the 1024x768 finder panel or the OVF overlay; output 0 follows it. |
+| Not yet | Taking stills, dials, an eye sensor, playback from card files. |
 
 ## Running it
 
+[AGENTS.md](AGENTS.md) is the full guide: setup, every flag, reading the output, known limits, and SD start cards.
+
 No firmware is included. Bring your own official Fujifilm update file (`FWUP0008.DAT` for 5.11) and, for the ROM phase, your own boot ROM dump.
+
+With only the update file, the run starts but does not reach live view yet; a full flash dump of your own camera (`--flash DUMP` in place of `--update`) reaches the shooting screen. See [AGENTS.md](AGENTS.md).
 
 ```sh
 # Cold start of a card image to REC
-cargo run --release -p fujimod-emulator-boot --example xpp_card_start --     --configuration xpro2-511 --card ffboot.bin --update FWUP0008.DAT     --instructions 2000000000 --out OUT
+cargo run --release -p fujimod-emulator-boot --example xpp_card_start --     --configuration xpro2-511 --overlay xpro2-511-rec --card ffboot.bin --update FWUP0008.DAT     --poke-on abb298:1019f64:0c --instructions 1200000000 --out OUT
 
 # Browser console with LCD and keys on 127.0.0.1:8640
-cargo run --release -p fujimod-emulator-boot --example xpp_console --     --configuration xpro2-511 --overlay xpro2-511-rec     --card ffboot.bin --update FWUP0008.DAT --port 8640
+cargo run --release -p fujimod-emulator-boot --example xpp_console --     --configuration xpro2-511 --overlay xpro2-511-rec     --card ffboot.bin --update FWUP0008.DAT --poke-on abb298:1019f64:0c --port 8640
 ```
 
 ---

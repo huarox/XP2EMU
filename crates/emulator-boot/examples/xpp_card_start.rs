@@ -16,7 +16,9 @@
 //!
 //! Writes `DIR/output<N>.ppm` for the last frame of each display output and
 //! prints a progress line per step: instructions, both cores' PC and the
-//! frame sequence of each output.
+//! frame sequence of each output, and a `bars` line per saved frame (black
+//! border columns and rows). `--key-at AT:NAME:HOLD` presses a named key
+//! (Q, MENU/OK, ...) from `xpro2-511-keys.json`.
 use fujimod_catalog_resolution::ResolvedConfiguration;
 use fujimod_emulator::board::bus::Mode;
 use fujimod_emulator_boot::graph::ProcessorStart;
@@ -282,6 +284,35 @@ fn main() -> Result<(), String> {
         // Encoded in the press list as channel 1000 + bank * 16 + pin.
         presses.push((at, 1000 + (bank * 16 + pin) as usize, level as u16));
     }
+    // --key-at AT:NAME:HOLD[,..] (AT and HOLD decimal): press a named key from
+    // xpro2-511-keys.json (for example Q, MENU/OK, Fn) at instruction AT for
+    // HOLD instructions. ADC keys hold their window's sample; GPIO keys go low.
+    let key_table: serde_json::Value = serde_json::from_str(include_str!("xpro2-511-keys.json"))
+        .map_err(|e| e.to_string())?;
+    for item in take("--key-at").iter().flat_map(|list| list.split(',').map(str::to_owned).collect::<Vec<_>>()) {
+        let parts: Vec<&str> = item.split(':').collect();
+        let [at, name, hold] = parts[..] else {
+            return Err("--key-at takes AT:NAME:HOLD".into());
+        };
+        let (at, hold): (u64, u64) = (
+            at.parse().map_err(|_| "--key-at AT is decimal")?,
+            hold.parse().map_err(|_| "--key-at HOLD is decimal")?,
+        );
+        let key = key_table["keys"]
+            .as_array()
+            .and_then(|keys| keys.iter().find(|k| k["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name))))
+            .ok_or(format!("--key-at: no key named {name} in xpro2-511-keys.json"))?;
+        let pair = |field: &str| key[field].as_array().map(|v| (v[0].as_u64().unwrap_or(0), v[1].as_u64().unwrap_or(0)));
+        if let Some((channel, sample)) = pair("adc") {
+            let channel = channel as usize;
+            let declared = *declared_adc.get(channel).ok_or("--key-at ADC channel is not declared")?;
+            presses.push((at, channel, sample as u16));
+            presses.push((at + hold, channel, declared));
+        } else if let Some((bank, pin)) = pair("gpio") {
+            presses.push((at, 1000 + (bank * 16 + pin) as usize, 0));
+            presses.push((at + hold, 1000 + (bank * 16 + pin) as usize, 1));
+        }
+    }
     // --sub-cpu-at AT:REGISTER:VALUE[,..] (AT decimal, REGISTER and VALUE hex):
     // set a register of the sub-CPU peer (serial2) at instruction AT. The
     // X-Pro2 power switch is register 0x60 bit 0, set while switched off
@@ -341,6 +372,7 @@ fn main() -> Result<(), String> {
             .collect::<Result<_, _>>()?
     };
     let mut armed = break_from == 0;
+    let watch_arm = take("--watch-arm").is_some();
     // --break-r0-bytes HEX: how many bytes at r0 each hit prints (default 0x10).
     let r0_bytes = take("--break-r0-bytes")
         .map(|v| usize::from_str_radix(v.trim_start_matches("0x"), 16))
@@ -367,7 +399,6 @@ fn main() -> Result<(), String> {
     // --watch ADDRESS: record every access to the 4 bytes at a physical address.
     let mut watch = match take("--watch") {
         Some(address) => {
-    let watch_arm = take("--watch-arm").is_some();
             let address = u64::from_str_radix(address.trim_start_matches("0x"), 16)
                 .map_err(|_| "--watch address is hexadecimal")?;
             let maps = board.mappings().to_vec();
@@ -399,6 +430,7 @@ fn main() -> Result<(), String> {
         for pixel in frame.rgba.chunks_exact(4) {
             ppm.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
         }
+        println!("{}", black_bars(frame, &path));
         std::fs::write(path, ppm).map_err(|e| e.to_string())
     };
     while executed < limit {
@@ -410,32 +442,6 @@ fn main() -> Result<(), String> {
             board.transaction_watch_begin(vec![(address, address + length)], 1 << 22)?;
             mmio_active = true;
         }
-        if !armed && executed >= break_from {
-            armed = true;
-            for (core, mut point) in std::mem::take(&mut points).into_iter().enumerate() {
-                board.instruction_points_end(core, &mut point)?;
-            }
-            points = (0..starts.len())
-                .map(|core| board.instruction_points_begin(core, breaks.clone()))
-                .collect::<Result<_, _>>()?;
-            println!("breakpoints armed at {executed}");
-        }
-        let target = executed + step;
-        while executed < target {
-            let next_press = presses.first().map_or(target, |&(at, _, _)| at.clamp(executed + 1, target));
-            result = board.run_for_instructions(next_press - executed, 1000);
-            executed = board.instruction_counts().iter().sum();
-            while presses.first().is_some_and(|&(at, _, _)| at <= executed) {
-                let (_, channel, sample) = presses.remove(0);
-                if channel >= 3000 {
-                    let register = (channel - 3000) as u8;
-                    let id = *nodes.get("serial2").ok_or("the board has no sub-CPU port serial2")?;
-                    board.with_device_inputs::<fujimod_emulator_xpp::serial::DiscoveryPort, _>(id, |port, _| {
-                        port.set_peer_register(register, sample as u8)
-                    })?;
-                    println!("sub-cpu {executed} register {register:#x} = {sample:#x}");
-                } else if channel >= 1000 {
-                    let (bank, pin) = ((channel - 1000) / 16, (channel - 1000) % 16);
         // --watch-arm: a CPU store into the --watch range turns its PC into a
         // breakpoint (from --break-from on), so the next execution of that
         // store prints LR, r0-r3 and the stack.
@@ -466,6 +472,32 @@ fn main() -> Result<(), String> {
                 }
             }
         }
+        if !armed && executed >= break_from {
+            armed = true;
+            for (core, mut point) in std::mem::take(&mut points).into_iter().enumerate() {
+                board.instruction_points_end(core, &mut point)?;
+            }
+            points = (0..starts.len())
+                .map(|core| board.instruction_points_begin(core, breaks.clone()))
+                .collect::<Result<_, _>>()?;
+            println!("breakpoints armed at {executed}");
+        }
+        let target = executed + step;
+        while executed < target {
+            let next_press = presses.first().map_or(target, |&(at, _, _)| at.clamp(executed + 1, target));
+            result = board.run_for_instructions(next_press - executed, 1000);
+            executed = board.instruction_counts().iter().sum();
+            while presses.first().is_some_and(|&(at, _, _)| at <= executed) {
+                let (_, channel, sample) = presses.remove(0);
+                if channel >= 3000 {
+                    let register = (channel - 3000) as u8;
+                    let id = *nodes.get("serial2").ok_or("the board has no sub-CPU port serial2")?;
+                    board.with_device_inputs::<fujimod_emulator_xpp::serial::DiscoveryPort, _>(id, |port, _| {
+                        port.set_peer_register(register, sample as u8)
+                    })?;
+                    println!("sub-cpu {executed} register {register:#x} = {sample:#x}");
+                } else if channel >= 1000 {
+                    let (bank, pin) = ((channel - 1000) / 16, (channel - 1000) % 16);
                     let id = gpio_node.ok_or("the board has no GPIO node")?;
                     board.with_device_inputs::<fujimod_emulator_ip::socionext::gpio::Gpio, _>(id, |gpio, _| {
                         gpio.set_input(bank, pin, sample != 0)
@@ -607,11 +639,17 @@ fn main() -> Result<(), String> {
         for pixel in frame.rgba.chunks_exact(4) {
             ppm.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
         }
-        std::fs::write(out.join(format!("output{}.ppm", frame.output)), ppm)
-            .map_err(|e| e.to_string())?;
+        let path = out.join(format!("output{}.ppm", frame.output));
+        println!("{}", black_bars(frame, &path));
+        std::fs::write(path, ppm).map_err(|e| e.to_string())?;
     }
+    // The last value written to each watched register, for --osd-layers.
+    let mut written: BTreeMap<u64, u64> = BTreeMap::new();
     if mmio_active {
         let batch = board.transaction_watch_end()?;
+        for t in batch.transactions.iter().filter(|t| t.operation == "write") {
+            written.insert(t.address, t.value);
+        }
         let mut counts: BTreeMap<(u64, String, u64), (u64, u64, u64)> = BTreeMap::new();
         for t in &batch.transactions {
             let entry = counts.entry((t.address, t.operation.to_string(), t.pc)).or_insert((0, t.tick, t.value));
@@ -675,6 +713,43 @@ fn main() -> Result<(), String> {
         board.read_physical(address, &mut bytes)?;
         std::fs::write(out.join(format!("dump-{address:x}.bin")), bytes)
             .map_err(|e| e.to_string())?;
+    }
+    // --osd-layers: at the stop, save every enabled OSD layer of both display
+    // outputs at the layer's own size (not clipped to the output's active area),
+    // as DIR/osd-<output base>-<layer>.ppm over black. The EVF and OVF canvases
+    // are larger than the rear panel's 960x640, so the scanout frame crops them.
+    if take("--osd-layers").is_some() {
+        // Display output register windows and offsets (framebuffer-xpp): layer
+        // enable +0x200, sizes +0x220, buffers +0x230, output size +0x014. The
+        // values are the last writes seen by --mmio-watch, which must cover them
+        // from early on (e.g. --mmio-watch 0:fff59000:e000).
+        if !mmio_active {
+            return Err("--osd-layers needs --mmio-watch over the display outputs".into());
+        }
+        for base in [0xfff5_9000u64, 0xfff6_4000] {
+            let word = |offset: u64| written.get(&(base + offset)).copied().unwrap_or(0) as u32;
+            let enable = word(0x200);
+            println!("osd {base:#x} control {:#x} output size {:#x} layers {enable:#x}", word(0), word(0x14));
+            for layer in (0..4u64).filter(|n| enable & 1 << n != 0) {
+                let (size, buffer) = (word(0x220 + 4 * layer), word(0x230 + 4 * layer));
+                let (w, h) = ((size >> 16) + 1, (size & 0xffff) + 1);
+                if size == 0 || buffer == 0 || w > 4096 || h > 4096 {
+                    continue;
+                }
+                let mut bgra = vec![0; w as usize * h as usize * 4];
+                board.read_physical(u64::from(buffer), &mut bgra)?;
+                let mut ppm = format!("P6
+{w} {h}
+255
+").into_bytes();
+                for pixel in bgra.chunks_exact(4) {
+                    ppm.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+                }
+                let name = format!("osd-{base:x}-{layer}.ppm");
+                println!("osd {base:#x} layer {layer} {w}x{h} buffer {buffer:#x} -> {name}");
+                std::fs::write(out.join(name), ppm).map_err(|e| e.to_string())?;
+            }
+        }
     }
     // --peek ADDRESS[,ADDRESS..]: 16 bytes at each physical address at the stop.
     for address in take("--peek").iter().flat_map(|list| list.split(',').map(str::to_owned).collect::<Vec<_>>()) {
@@ -744,4 +819,23 @@ fn main() -> Result<(), String> {
         None => println!("ran {executed} instructions"),
     }
     Ok(())
+}
+
+/// One line per saved frame: how many fully black columns (left, right) and
+/// rows (top, bottom) border the picture, to see black side bars such as a
+/// letterboxed live view. "Black" is every channel at most 16.
+fn black_bars(frame: &fujimod_emulator_devices::graphics::scanout::Frame, path: &std::path::Path) -> String {
+    let (width, height) = (frame.width as usize, frame.height as usize);
+    let dark = |x: usize, y: usize| {
+        let p = &frame.rgba[(y * width + x) * 4..][..3];
+        p.iter().all(|&c| c <= 16)
+    };
+    let column = |x: usize| (0..height).all(|y| dark(x, y));
+    let row = |y: usize| (0..width).all(|x| dark(x, y));
+    let left = (0..width).take_while(|&x| column(x)).count();
+    let right = if left == width { 0 } else { (0..width).rev().take_while(|&x| column(x)).count() };
+    let top = (0..height).take_while(|&y| row(y)).count();
+    let bottom = if top == height { 0 } else { (0..height).rev().take_while(|&y| row(y)).count() };
+    let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+    format!("bars {name} {width}x{height} left {left} right {right} top {top} bottom {bottom}")
 }

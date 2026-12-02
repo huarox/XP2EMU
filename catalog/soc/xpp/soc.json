@@ -1292,8 +1292,11 @@
             {
               "base": 4294340608,
               "size": 4096,
-              "idle_bits": [],
-              "basis": "Display unit at 0xfff67000, after display output 1 (0xfff64000-0xfff67000), as word registers that read back their last write. X-Pro2 5.11 0xb6d440 reads +0x04 (bit 0 set skips the set-up) and programs +0x08..+0x14 (0xb6d450..0xb6d7d4) when VIEW MODE selects the second viewfinder mode; the X-T20 2.11 board does not reach it before REC. Its role (EVF output path) and any status law are not established."
+              "idle_bits": [
+                { "offset": 0, "mask": 1 },
+                { "offset": 16, "mask": 16777216 }
+              ],
+              "basis": "Display unit at 0xfff67000, after display output 1 (0xfff64000-0xfff67000), as word registers that read back their last write, except +0x00 bit 0, which reads set: X-Pro2 5.11 writes 0 to +0x00 at 0xb6d7b4 and polls it through 0x5aa74 at 0xb6d510 until bit 0 is set, the stop-then-idle law of the unit at 0xfff7d000; and +0x10 bit 24, which 0xb6d724 polls after setting bit 28 of a word at 0xb6d718 (both assumed, not measured). X-Pro2 5.11 0xb6d440 reads +0x04 (bit 0 set skips the set-up) and programs +0x08..+0x14 (0xb6d450..0xb6d7d4) when VIEW MODE selects the second viewfinder mode; the X-T20 2.11 board does not reach it before REC. Its role (EVF output path) and any status law are not established."
             }
           ],
           "imaging_statistics": {

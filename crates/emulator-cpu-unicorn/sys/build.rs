@@ -48,6 +48,14 @@ fn main() {
         "cargo:rustc-link-search=native={}",
         output.join("build").display()
     );
+    // Multi-configuration generators (Visual Studio) put the archive in a
+    // per-configuration directory under build/.
+    for configuration in ["Release", "RelWithDebInfo", "Debug"] {
+        let directory = output.join("build").join(configuration);
+        if directory.is_dir() {
+            println!("cargo:rustc-link-search=native={}", directory.display());
+        }
+    }
     println!("cargo:rustc-link-lib=static=unicorn");
     let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if target_env != "msvc" {
