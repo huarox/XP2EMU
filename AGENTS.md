@@ -81,7 +81,7 @@ Instruction counts (`AT`, `N`, `HOLD`) are decimal and count both cores together
 | `--start flash` | Instead of `--card`: start the loader the ROM copies from flash `0x20000..0x30000`. |
 | `--rom-start DIR` | Start from the RAM image and DRAM ranks an `xpp_rom_start` run wrote to `DIR`. |
 | `--flash FILE` | Your raw flash dump. Exactly one of `--flash` or `--update`. |
-| `--update FILE` | Your official update DAT. The flash image is read from DAT offset `0x25c`, XOR `0xff`. See the limit below: with only the DAT, 5.11 does not reach live view yet. |
+| `--update FILE` | Your official update DAT. The flash image is read from DAT offset `0x25c`, XOR `0xff`. See the limit below: with only the DAT, 5.11 shows a power-cycle error. |
 | `--card-file CARDPATH=FILE[,..]` | Extra files on the emulated SD card in slot 1, e.g. `DCIM/...=local.jpg`. |
 | `--sub-cpu-header HEX` | The sub-CPU settings header at registers `0x50..`. |
 
@@ -179,7 +179,7 @@ Files in `--out`: `output0.ppm` (main panel: LCD, EVF or OVF) and `output1.ppm` 
 - **No shutter or capture.** Pressing the shutter does not take a picture. There is no sensor or capture pipeline, and nothing is written to the card as a JPEG or RAF.
 - **No scene.** Live view is a single flat colour. AE and the HUD run; the picture does not.
 - **Assumed ready bits.** The display unit at `0xfff67000` reads `+0x00` bit 0 and `+0x10` bit 24 as always set (`idle_bits` in `catalog/soc/xpp/soc.json`). The EVF switch polls them. Their values are inferred from a similar unit, not measured on a camera.
-- **The update file alone does not reach live view.** With `--update FWUP0008.DAT` instead of a flash dump, a 1.1 G run on 5.11 never brings the screen up: it stays a flat colour with one frame counted. The DAT holds the firmware but not the camera's own data area (settings, calibration). Use a flash dump of your own camera (`--flash`) to get the shooting screen.
+- **The update file alone ends in a power-cycle error.** With `--update FWUP0008.DAT` instead of a flash dump, 5.11 reaches the shooting screen but then shows its "turn the power off and on again" error, in Japanese, and ignores keys. The DAT holds the firmware but not the camera's own data area (settings, calibration), so the language preset is lost and a check that needs that data fails. Use a flash dump of your own camera (`--flash`) for a clean shooting screen.
 - **Power hold** is not modelled. Use the `--poke-on` above for runs longer than about 0.89 G with a flash dump.
 - **No eye sensor and no lens.** The EVF and OVF need the recipes above. Dials are not modelled; use keys.
 - Only firmware 5.11 is described. Runs are slow (minutes per G instructions) and deterministic: the same flags give the same frames.

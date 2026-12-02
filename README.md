@@ -19,7 +19,7 @@ An X-Pro2 board for the XPP emulator in [justjake/fujimod](https://github.com/ju
 
 No firmware is included. Bring your own official Fujifilm update file (`FWUP0008.DAT` for 5.11) and, for the ROM phase, your own boot ROM dump.
 
-With only the update file, the run starts but does not reach live view yet; a full flash dump of your own camera (`--flash DUMP` in place of `--update`) reaches the shooting screen. See [AGENTS.md](AGENTS.md).
+With only the update file, the run reaches the shooting screen but shows a power-cycle error; a full flash dump of your own camera (`--flash DUMP` in place of `--update`) reaches the shooting screen. See [AGENTS.md](AGENTS.md).
 
 ```sh
 # Cold start of a card image to REC

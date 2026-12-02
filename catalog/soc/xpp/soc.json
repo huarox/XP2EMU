@@ -1021,9 +1021,10 @@
               ],
               "commands": [
                 { "word": 184, "value": 1778516482, "status": 188, "mask": 63, "state": 39 },
-                { "word": 184, "value": 16908802, "status": 188, "mask": 63, "state": 32 }
+                { "word": 184, "value": 16908802, "status": 188, "mask": 63, "state": 32 },
+                { "word": 228, "value": 16779264, "status": 232, "mask": 31, "state": 31 }
               ],
-              "basis": "Second DRAM controller of X-T20 2.11 section 5: start-up waits for +0x14c bit 3 (done) and reads the calibration result 0x3a from +0x614 bits 23:16. After a still, reccont (0xc6c64c) writes +0xb8 = 0x6a020202 and waits for +0xbc bits 5..0 = 0x27, and 0xc6c700 writes 0x01020202 and waits for 0x20; these are the only +0xb8 commands (REC deinit and re-init). What the states mean is not known."
+              "basis": "Second DRAM controller of X-T20 2.11 section 5: start-up waits for +0x14c bit 3 (done) and reads the calibration result 0x3a from +0x614 bits 23:16. After a still, reccont (0xc6c64c) writes +0xb8 = 0x6a020202 and waits for +0xbc bits 5..0 = 0x27, and 0xc6c700 writes 0x01020202 and waits for 0x20; these are the only +0xb8 commands (REC deinit and re-init). What the states mean is not known. X-Pro2 5.11 0xb2a938, taken when the camera's data area holds no saved DRAM training (an update image without the camera's own flash data), writes 0x01000800 to +0xe4 and polls +0xe8 for 0x1f (done; it then maps the second bank) or 0x1b (retry); the command reads done at once."
             },
             {
               "base": 4294029312,
