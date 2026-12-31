@@ -526,6 +526,29 @@ impl Device for FlashController {
     }
     fn read(&mut self, cx: &mut Cx<'_>, address: u64, size: u8) -> u64 {
         self.advance(cx);
+        if self.aperture.contains(address, size as usize) && self.registers[0] == 0x5a {
+            // Read SFDP: the selected device's declared table from the
+            // window's start; past it the bus reads erased bytes.
+            return match self.chip_select().and_then(|chip_select| {
+                let (lo, _) = self.window(chip_select);
+                let table = self
+                    .nor
+                    .get(&chip_select)
+                    .map(|nor| nor.sfdp())
+                    .filter(|table| !table.is_empty())
+                    .ok_or_else(|| format!("Serial-flash chip select {chip_select} declares no SFDP table"))?;
+                let start = (address - self.aperture.base()).checked_sub(lo).ok_or("SFDP read outside its chip select")?;
+                Ok((0..u64::from(size)).rev().fold(0, |v, n| {
+                    v << 8 | u64::from(*table.get((start + n) as usize).unwrap_or(&0xff))
+                }))
+            }) {
+                Ok(value) => value,
+                Err(e) => {
+                    cx.fail(e);
+                    0
+                }
+            };
+        }
         if self.aperture.contains(address, size as usize) {
             return match self.aperture.read(address, size as usize) {
                 Ok(b) => b.iter().rev().fold(0, |v, &x| v << 8 | u64::from(x)),
@@ -823,6 +846,7 @@ mod tests {
             enhanced_volatile_reset: 0xff,
             write_ticks: 7,
             identification: vec![],
+            sfdp: vec![],
         })
         .unwrap();
         let mut d = FlashController::new(
@@ -870,6 +894,7 @@ mod tests {
             enhanced_volatile_reset: 0xff,
             write_ticks: 16,
             identification: vec![],
+            sfdp: vec![],
         })
         .unwrap();
         let mut d = FlashController::new(
@@ -1016,6 +1041,7 @@ mod tests {
             enhanced_volatile_reset: 0xff,
             write_ticks: 7,
             identification: vec![],
+            sfdp: vec![],
         })
         .unwrap();
         let controller = FlashController::new(
@@ -1183,6 +1209,7 @@ mod tests {
                 enhanced_volatile_reset: 0xff,
                 write_ticks: 7,
                 identification: vec![],
+                sfdp: vec![],
             })
             .unwrap();
             FlashController::new(

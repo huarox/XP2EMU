@@ -287,6 +287,9 @@ pub struct XppDisplayOutput {
 pub struct XppSd {
     pub options: fujimod_emulator_xpp::sd::Options,
     pub card: fujimod_emulator_storage::fat::Options,
+    /// The slot is empty: the card-inserted contact is open and no card answers.
+    #[serde(default)]
+    pub empty: bool,
     #[serde(default)]
     pub irq: Option<u32>,
     /// SD channel of the reset-gate line; requires `xpp_reset_gates`.
@@ -399,6 +402,13 @@ pub struct XppStorage {
     /// NOR device attached to one chip select, with its array timing.
     #[serde(default)]
     pub nor: Option<XppNor>,
+    /// When the boot ROM selects the low-memory remap, processors see a
+    /// read-only executable copy of the flash at the aperture (execute in
+    /// place, as a NOR boot's stage one does) instead of the controller's
+    /// aperture. The copy is frozen at that moment; a processor store into
+    /// it faults. Controller commands and DMA still use the aperture.
+    #[serde(default)]
+    pub execute_after_remap: bool,
 }
 
 /// Declared NOR register device and array behind one X-Processor Pro chip select.

@@ -156,19 +156,51 @@ fn main() -> Result<(), String> {
     // --card-file CARDPATH=FILE[,..]: files on the SD card in slot 1 at power-on.
     let mut devices = assembly.devices;
     let mut backing = BTreeMap::from([(assembly.flash_asset.to_string(), flash)]);
+    let mut card_files: Vec<(String, PathBuf)> = Vec::new();
+    // --card-in DIR: every file under DIR, at the same path on the card (for
+    // example a folder written by --card-out of an earlier run).
+    if let Some(dir) = take("--card-in") {
+        fn walk(root: &std::path::Path, dir: &std::path::Path, files: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
+            let mut entries: Vec<_> = std::fs::read_dir(dir)
+                .map_err(|e| format!("--card-in {}: {e}", dir.display()))?
+                .collect::<Result<_, _>>()
+                .map_err(|e| e.to_string())?;
+            entries.sort_by_key(|e| e.file_name());
+            for entry in entries {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(root, &path, files)?;
+                } else {
+                    let relative = path.strip_prefix(root).map_err(|e| e.to_string())?;
+                    let card_path = relative.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+                    files.push((card_path, path));
+                }
+            }
+            Ok(())
+        }
+        let root = PathBuf::from(dir);
+        walk(&root, &root, &mut card_files)?;
+    }
     if let Some(list) = take("--card-file") {
+        for item in list.split(',') {
+            let (card_path, local) = item.split_once('=').ok_or("--card-file takes CARDPATH=FILE")?;
+            card_files.push((card_path.to_owned(), PathBuf::from(local)));
+        }
+    }
+    if !card_files.is_empty() {
         let sd = devices["nodes"]
             .as_array_mut()
             .and_then(|nodes| nodes.iter_mut().find(|node| node["name"] == "sd"))
             .ok_or("the board has no SD node")?;
-        for (index, item) in list.split(',').enumerate() {
-            let (card_path, local) = item.split_once('=').ok_or("--card-file takes CARDPATH=FILE")?;
-            let bytes = std::fs::read(local).map_err(|e| format!("card file {local}: {e}"))?;
+        for (index, (card_path, local)) in card_files.iter().enumerate() {
+            let bytes = std::fs::read(local).map_err(|e| format!("card file {}: {e}", local.display()))?;
+            println!("card in {card_path} {} bytes", bytes.len());
             let asset = format!("card-file-{index}");
-            sd["model"]["files"][card_path] = serde_json::Value::String(asset.clone());
+            sd["model"]["files"][card_path.as_str()] = serde_json::Value::String(asset.clone());
             backing.insert(asset, bytes);
         }
     }
+    let card_out = take("--card-out").map(PathBuf::from);
     let spec: Spec = serde_json::from_value(devices).map_err(|e| e.to_string())?;
     let mut built = build(assembly.execution, spec, &backing, Mode::Strict)?;
     let nodes = built.nodes.clone();
@@ -178,6 +210,14 @@ fn main() -> Result<(), String> {
     }
     board.write_physical(0, &card)?;
     board.write_physical(CARD_WAIT, &card_wait(cpu_interface))?;
+    // The card as formatted, to report which sectors the run changed.
+    let card_at_start = match (&card_out, nodes.get("sd")) {
+        (Some(_), Some(&id)) => board.with_device::<fujimod_emulator_xpp::sd::Controller, _>(id, |sd| {
+            use fujimod_emulator_devices::Device;
+            sd.card_slot().map(|slot| slot.card().clone())
+        })?,
+        _ => None,
+    };
     board.set_execution_policy(ExecutionPolicy::Exact)?;
     if let Some(rom) = &rom {
         // DRAM geometry check through core 0's view: a store at 0x1fff0000 must
@@ -241,12 +281,57 @@ fn main() -> Result<(), String> {
             .collect::<Result<_, _>>()?,
         None => vec![],
     };
+    // --force-byte ADDRESS:VALUE[,..] (hex): hold the byte at ADDRESS at VALUE
+    // from --force-from N (decimal, default 0) on. The byte is rewritten
+    // before every slice of --force-every N instructions (default 20000), so
+    // a firmware store holds for at most one slice. Each correction counts in
+    // the summary at the end.
+    let forces: Vec<(u64, u8)> = match take("--force-byte") {
+        Some(list) => list
+            .split(',')
+            .map(|item| {
+                let parts: Vec<u64> = item
+                    .split(':')
+                    .map(|p| u64::from_str_radix(p.trim_start_matches("0x"), 16))
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| "--force-byte fields are hexadecimal")?;
+                match parts[..] {
+                    [address, value] if value <= 0xff => Ok((address, value as u8)),
+                    _ => Err("--force-byte takes ADDRESS:VALUE"),
+                }
+            })
+            .collect::<Result<_, _>>()?,
+        None => vec![],
+    };
+    let force_from: u64 = take("--force-from")
+        .map(|n| n.parse())
+        .transpose()
+        .map_err(|_| "--force-from is decimal")?
+        .unwrap_or(0);
+    let force_every: u64 = take("--force-every")
+        .map(|n| n.parse())
+        .transpose()
+        .map_err(|_| "--force-every is decimal")?
+        .unwrap_or(20000)
+        .max(1);
+    let mut force_fixes = vec![0u64; forces.len()];
     let mut pokes = pokes;
     // Encoded as pokes with bit 8 of the mask: a set rather than an OR.
     pokes.extend(sets.iter().map(|&(pc, address, value)| (pc, address, value)));
     let set_count = sets.len();
+    // Only --break (and --watch-arm) addresses print the full break line;
+    // poke and set points stay quiet after their first hit.
+    let mut logged: std::collections::BTreeSet<u64> = breaks.iter().copied().collect();
     breaks.extend(pokes.iter().map(|&(pc, _, _)| pc));
-    let only_pokes = take("--break").is_none();
+    let only_pokes = logged.is_empty();
+    // --poke-log-every N (decimal): also print every Nth hit of each poke or
+    // set (default: only the first; a hit count per entry prints at the end).
+    let poke_log_every: u64 = take("--poke-log-every")
+        .map(|n| n.parse())
+        .transpose()
+        .map_err(|_| "--poke-log-every is decimal")?
+        .unwrap_or(0);
+    let mut poke_hits = vec![(0u64, 0u64); pokes.len()];
     // --press-at AT:CHANNEL:SAMPLE:HOLD[,..] (decimal): hold an ADC channel at a
     // sample from instruction AT for HOLD instructions, then restore it.
     let declared_adc: Vec<u16> = resolved
@@ -433,7 +518,19 @@ fn main() -> Result<(), String> {
         println!("{}", black_bars(frame, &path));
         std::fs::write(path, ppm).map_err(|e| e.to_string())
     };
+    // --host-profile FROM (decimal): profile host time per device and phase
+    // from FROM instructions on; written to OUT/host-profile.json.
+    let host_profile_from: Option<u64> = take("--host-profile")
+        .map(|n| n.parse())
+        .transpose()
+        .map_err(|_| "--host-profile is decimal")?;
+    let mut host_profile_started: Option<std::time::Instant> = None;
     while executed < limit {
+        if host_profile_started.is_none() && host_profile_from.is_some_and(|from| executed >= from) {
+            board.start_host_profile()?;
+            host_profile_started = Some(std::time::Instant::now());
+            println!("host profile from {executed}");
+        }
         let mut result = Ok(());
         if let Some((from, address, length)) = mmio
             && !mmio_active
@@ -462,6 +559,7 @@ fn main() -> Result<(), String> {
                     for pc in &fresh {
                         println!("watch-arm {executed} store pc {pc:#x}");
                     }
+                    logged.extend(fresh.iter().copied());
                     breaks.extend(fresh);
                     for (core, mut point) in std::mem::take(&mut points).into_iter().enumerate() {
                         board.instruction_points_end(core, &mut point)?;
@@ -484,7 +582,25 @@ fn main() -> Result<(), String> {
         }
         let target = executed + step;
         while executed < target {
-            let next_press = presses.first().map_or(target, |&(at, _, _)| at.clamp(executed + 1, target));
+            let mut next_press = presses.first().map_or(target, |&(at, _, _)| at.clamp(executed + 1, target));
+            if !forces.is_empty() {
+                if executed >= force_from {
+                    for (index, &(address, value)) in forces.iter().enumerate() {
+                        let mut byte = [0];
+                        board.read_physical(address, &mut byte)?;
+                        if byte[0] != value {
+                            board.write_physical(address, &[value])?;
+                            force_fixes[index] += 1;
+                            if force_fixes[index] == 1 {
+                                println!("force {executed} {address:#x} {:#04x} -> {value:#04x}", byte[0]);
+                            }
+                        }
+                    }
+                    next_press = next_press.min(executed + force_every);
+                } else {
+                    next_press = next_press.min(force_from.max(executed + 1));
+                }
+            }
             result = board.run_for_instructions(next_press - executed, 1000);
             executed = board.instruction_counts().iter().sum();
             while presses.first().is_some_and(|&(at, _, _)| at <= executed) {
@@ -525,13 +641,23 @@ fn main() -> Result<(), String> {
                         board.read_physical(address, &mut byte)?;
                         let new = if index >= first_set { mask } else { byte[0] | mask };
                         board.write_physical(address, &[new])?;
-                        println!("poke {executed} {address:#x} {:#04x} -> {new:#04x}", byte[0]);
+                        let (hits, changed) = &mut poke_hits[index];
+                        *hits += 1;
+                        *changed += u64::from(new != byte[0]);
+                        if *hits == 1 || (poke_log_every > 0 && *hits % poke_log_every == 0) {
+                            println!("poke {executed} {address:#x} {:#04x} -> {new:#04x} hit {hits}", byte[0]);
+                        }
                     }
                     // Start-up pokes drop their points once they fired; points
                     // armed by --break-from stay armed, so a set repeats at
                     // every hit in the window.
                     if !armed || (only_pokes && break_from == 0) {
                         dropped = true;
+                    }
+                    if !logged.contains(&pc) {
+                        let current = board.read_register(core, Register::Pc).unwrap_or(0);
+                        point.resume(current, pc);
+                        continue;
                     }
                     let r: Vec<String> = [14, 0, 1, 2, 3]
                         .iter()
@@ -596,7 +722,9 @@ fn main() -> Result<(), String> {
                 }
                 dropped = false;
             }
-            if result.is_err() || !hit {
+            // A --force-byte slice that ends without a hit keeps running to
+            // the step target, so it prints no extra progress line.
+            if result.is_err() || !hit && (forces.is_empty() || executed >= target) {
                 break;
             }
         }
@@ -685,6 +813,56 @@ fn main() -> Result<(), String> {
             println!("flash rewritten {offset:#x}");
         }
     }
+    // --card-out DIR: every file on the emulated SD card at the stop, written
+    // under DIR at its card path (FAT32 read back from the card's sectors).
+    if let Some(dir) = &card_out {
+        use fujimod_emulator_storage::fat::{CardEntry, CardEntryKind, Reader};
+        let id = *nodes.get("sd").ok_or("the board has no SD node")?;
+        let card = board.with_device::<fujimod_emulator_xpp::sd::Controller, _>(id, |sd| {
+            use fujimod_emulator_devices::Device;
+            sd.card_slot().map(|slot| slot.card().clone())
+        })?
+        .ok_or("the SD node has no card slot")?;
+        if let Some(start) = &card_at_start {
+            let before: BTreeMap<u32, &[u8]> = start.nonzero_sectors().collect();
+            let after: BTreeMap<u32, &[u8]> = card.nonzero_sectors().collect();
+            let changed: Vec<u32> = before
+                .keys()
+                .chain(after.keys())
+                .copied()
+                .collect::<std::collections::BTreeSet<u32>>()
+                .into_iter()
+                .filter(|lba| before.get(lba) != after.get(lba))
+                .collect();
+            println!("card sectors changed by the run {}", changed.len());
+            for lba in changed.iter().take(32) {
+                println!("card changed sector {lba:#x}");
+            }
+        }
+        let reader = Reader::new(&card)?;
+        fn export(reader: &Reader<'_>, entries: &[CardEntry], dir: &std::path::Path) -> Result<(), String> {
+            for entry in entries {
+                let local = entry.path.trim_start_matches('/').split('/').fold(dir.to_path_buf(), |p, part| p.join(part));
+                match entry.kind {
+                    CardEntryKind::Directory => {
+                        std::fs::create_dir_all(&local).map_err(|e| e.to_string())?;
+                        export(reader, &entry.children, dir)?;
+                    }
+                    CardEntryKind::File => {
+                        let bytes = if entry.bytes == 0 { vec![] } else { reader.read(&entry.path, entry.bytes as usize)? };
+                        if let Some(parent) = local.parent() {
+                            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                        }
+                        std::fs::write(&local, &bytes).map_err(|e| e.to_string())?;
+                        println!("card out {} {} bytes", entry.path, bytes.len());
+                    }
+                }
+            }
+            Ok(())
+        }
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        export(&reader, &reader.tree()?, dir)?;
+    }
     // --transmit-dump: the transmit unit's recorded transfers, to OUT/transmit-NNN-chC.bin.
     if take("--transmit-dump").is_some() {
         let id = *nodes.get("transmit-unit").ok_or("no transmit-unit node")?;
@@ -772,6 +950,20 @@ fn main() -> Result<(), String> {
         board.read_physical(address, &mut bytes)?;
         let hex: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
         println!("peek {address:#x}: {}", hex.join(" "));
+    }
+    if let Some(started) = host_profile_started {
+        let mut profile = board.host_profile();
+        profile["wall_seconds"] = serde_json::json!(started.elapsed().as_secs_f64());
+        std::fs::write(out.join("host-profile.json"), serde_json::to_string_pretty(&profile).unwrap())
+            .map_err(|e| e.to_string())?;
+    }
+    for (&(pc, address, value), &(hits, changed)) in pokes.iter().zip(&poke_hits) {
+        if hits > 0 {
+            println!("poke summary pc {pc:#x} {address:#x} {value:#04x} hits {hits} changed {changed}");
+        }
+    }
+    for (&(address, value), fixes) in forces.iter().zip(&force_fixes) {
+        println!("force summary {address:#x} {value:#04x} corrected {fixes}");
     }
     match failure {
         Some(error) => {

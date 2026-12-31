@@ -84,6 +84,8 @@ struct RunState {
     low_alias: Option<usize>,
     remap_pending: bool,
     remap_ready: bool,
+    // Flash aperture base and the copy processors execute after the remap.
+    flash_execute: Option<(u64, Box<[u8]>)>,
     driver_guard: Option<driver_guard::Guard>,
 }
 
@@ -1124,6 +1126,21 @@ impl Session {
         let mut ledger = Discovery::default();
         ledger.enabled = discovery;
         let has_xpp_storage = xpp_storage.is_some();
+        let flash_execute = match (&xpp_storage, &storage_image) {
+            (Some(storage), Some(image)) if storage.execute_after_remap => {
+                if xpp_boot.as_ref().is_none_or(|boot| boot.low_alias.is_none())
+                    || storage.aperture % 4096 != 0
+                    || image.is_empty()
+                    || image.len() as u64 > storage.aperture_size
+                {
+                    return Err("Flash execute-after-remap requires a low alias and a page-aligned aperture image".into());
+                }
+                let mut bytes = image.clone();
+                bytes.resize(bytes.len().next_multiple_of(4096), 0xff);
+                Some((storage.aperture, bytes.into_boxed_slice()))
+            }
+            _ => None,
+        };
         let lens_link = match &xpp_lens {
             Some(lens) if xpp_storage.is_some() && xpp_reset_gates.is_some() => {
                 Some(fujimod_emulator_xpp::lens::LensLink::new(lens.port)?)
@@ -1630,6 +1647,7 @@ impl Session {
                 low_alias,
                 remap_pending: false,
                 remap_ready: false,
+                flash_execute,
                 driver_guard: None,
             }),
         });

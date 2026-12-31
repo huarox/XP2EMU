@@ -93,10 +93,19 @@ impl Gic {
     pub fn set_line(&mut self, line: usize, high: bool) {
         if line >= 32 && line < self.lines {
             let edge = self.config[line / 16] & (2 << (line % 16 * 2)) != 0;
+            let before = self.pending[0][line];
             if !edge || high && !self.levels[line] {
                 self.pending[0][line] = high;
             }
             self.levels[line] = high;
+            // Every other mutation refreshes, so `eligible` is current here.
+            // The input level never enters the choice, and a disabled line
+            // is never chosen: the choice can only change when an enabled
+            // line's pending bit does. Timer lines pulse every few dozen
+            // instructions while disabled; skip their two full rescans.
+            if self.pending[0][line] == before || !self.enabled[0][line] {
+                return;
+            }
         }
         self.refresh();
     }

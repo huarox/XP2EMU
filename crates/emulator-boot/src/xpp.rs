@@ -461,6 +461,11 @@ fn nodes(
                 .map(|w| json!([w.offset, w.value]))
                 .collect::<Vec<_>>()
         );
+        model["echo"] = json!(block
+            .echo_bits
+            .iter()
+            .map(|e| json!([e.offset, e.request, e.mask]))
+            .collect::<Vec<_>>());
         model["commands"] = json!(block
             .commands
             .iter()

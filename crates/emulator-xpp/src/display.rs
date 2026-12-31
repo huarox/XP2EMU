@@ -19,9 +19,14 @@
 //! +0x1c8 and +0x1cc to the origins at +0x210, the sizes at +0x220 and the
 //! buffers at +0x230. Sizes, like the output size at +0x014, hold
 //! `(width - 1) << 16 | (height - 1)`. The firmware writes no pitch; the
-//! camera's OSD buffers (0x354d000, 0x384d000) are 720 x 480 premultiplied
-//! RGBA words with a 2880-byte pitch, so rows are packed. Layers compose in
-//! index order over the video layer, or over black without it.
+//! camera's OSD buffers (0x354d000, 0x384d000) are 720 x 480 RGBA words with
+//! a 2880-byte pitch, so rows are packed. Layers compose in index order over
+//! the video layer, or over black without it, with straight (non-premultiplied)
+//! alpha: the DMP renderer writes them with target order 0x101 (bit 8 divides
+//! colors back by alpha), and an X-Pro2 5.11 OVF entry at alpha 0x80 shows at
+//! half strength on the camera. The X-T20 buffers were read as
+//! premultiplied from their contents, which straight alpha also fits while the
+//! colors there are white or black.
 //!
 //! The same routine copies the video layer's words: shadow +0x10 to the
 //! format at +0x010, +0x3c to the size at +0x02c and +0x40 to the buffer at
@@ -324,7 +329,7 @@ impl Output {
         let video = decoder.video_shown();
         let layers = decoder.layers_shown();
         let status = json!({
-            "active": true, "format": "rgba8888-premultiplied", "layers": layers,
+            "active": true, "format": "rgba8888-straight", "layers": layers,
             "source": format!("0x{source:x}"), "sequence": sequence, "width": width,
             "height": height, "tick": cx.now(), "capture": if video {
                 "osd-layers-over-video"
@@ -647,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn scanout_composes_premultiplied_osd_layers_over_black() {
+    fn scanout_composes_straight_alpha_osd_layers_over_black() {
         const BASE: u64 = 0xfff64000;
         let scanout = Some(Scanout {
             output: 0,
@@ -672,7 +677,7 @@ mod tests {
             ram: vec![0; 0x100],
             ..Screen::default()
         };
-        // Two 2 x 1 layers: opaque red then half-covering premultiplied white.
+        // Two 2 x 1 layers: opaque red then half-covering straight-alpha grey.
         host.ram[0x40..0x48].copy_from_slice(&[255, 0, 0, 255, 0, 0, 0, 0]);
         host.ram[0x80..0x88].copy_from_slice(&[128, 128, 128, 128, 0, 0, 0, 0]);
         let write = |out: &mut Output, host: &mut Screen, offset: u64, value: u32| {
@@ -701,7 +706,7 @@ mod tests {
         assert_eq!(out.next_deadline(25), Some(30));
         let frame = host.frames.last().unwrap();
         assert_eq!((frame.width, frame.height, frame.sequence), (2, 1, 1));
-        assert_eq!(frame.rgba, [255, 128, 128, 255, 0, 0, 0, 255]);
+        assert_eq!(frame.rgba, [191, 64, 64, 255, 0, 0, 0, 255]);
         let saved = out.save();
         host.now = 30;
         out.advance(&mut Cx::new(&mut host, 0, 0, 0));
@@ -728,7 +733,7 @@ mod tests {
             ..Screen::default()
         };
         // A red 2 x 1 video pixel pair, stored blue first like the OSD, under
-        // one 2 x 1 OSD layer that is clear over pixel 0 and half white over
+        // one 2 x 1 OSD layer that is clear over pixel 0 and half-alpha grey over
         // pixel 1.
         host.ram[0x20..0x24].copy_from_slice(&[81, 81, 90, 240]);
         host.ram[0x80..0x88].copy_from_slice(&[0, 0, 0, 0, 128, 128, 128, 128]);
@@ -761,7 +766,7 @@ mod tests {
         host.now = 20;
         out.advance(&mut Cx::new(&mut host, 0, 0, 0));
         let frame = host.frames.last().unwrap();
-        assert_eq!(frame.rgba, [0, 0, 255, 255, 128, 128, 255, 255]);
+        assert_eq!(frame.rgba, [0, 0, 255, 255, 64, 64, 191, 255]);
         assert_eq!(frame.sequence, 2);
         // With the OSD group disabled (+0x000 bit 2 clear) the video layer
         // stays: the playback information-off page (PLAYSTART_OSDOFF) writes

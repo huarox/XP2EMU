@@ -236,6 +236,9 @@ pub enum Model {
         /// Commands that set a field of a status word.
         #[serde(default)]
         commands: Vec<BlockCommand>,
+        /// (offset, request, mask): status bits that follow request bits of the same word.
+        #[serde(default)]
+        echo: Vec<(u64, u32, u32)>,
     },
     Statistics {
         base: u64,
@@ -841,6 +844,7 @@ pub fn build(
                 live_view_image,
                 fixed,
                 commands,
+                echo,
             } => {
                 let frames = frames.map(|f| blocks::Frames {
                     start: f.start,
@@ -946,6 +950,9 @@ pub fn build(
                 }
                 if !fixed.is_empty() {
                     model = model.with_fixed(fixed)?;
+                }
+                if !echo.is_empty() {
+                    model = model.with_echo(echo)?;
                 }
                 if !commands.is_empty() {
                     model = model.with_commands(

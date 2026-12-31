@@ -1036,7 +1036,7 @@ impl Devices {
             return Err("Overlapping X-Processor Pro SD channel".into());
         }
         let card = fujimod_emulator_storage::fat::format(&sd.card, files)?;
-        let contacts = fujimod_emulator_devices::parts::card_contacts::Contacts::new(true, false);
+        let contacts = fujimod_emulator_devices::parts::card_contacts::Contacts::new(!sd.empty, false);
         let mut model = fujimod_emulator_xpp::sd::Controller::new(
             sd.options,
             card,
@@ -1469,6 +1469,27 @@ impl Cluster {
             }
             state.remap_pending = false;
             state.remap_ready = false;
+            if let Some((base, bytes)) = &state.flash_execute {
+                let end = base + bytes.len() as u64;
+                let pages: Vec<u64> = state.pages.range(*base..end).map(|(&page, _)| page).collect();
+                for cpu in &self.cpus {
+                    for &page in &pages {
+                        cpu.unmap(page, 4096)?;
+                    }
+                    unsafe {
+                        cpu.map_backing(
+                            *base,
+                            bytes.len(),
+                            5,
+                            std::ptr::NonNull::new(bytes.as_ptr().cast_mut()).unwrap(),
+                        )
+                    }?;
+                }
+                for page in pages {
+                    state.pages.remove(&page);
+                }
+                state.cache_dirty = true;
+            }
         }
         if unsafe { (*self.state.get()).cache_dirty } {
             for cpu in &self.cpus {

@@ -128,11 +128,16 @@ impl Decoder<'_> {
             for (y, row) in pixels.chunks_exact(w as usize * 4).enumerate() {
                 let row = &row[..shown_w * 4];
                 let line = &mut rgba[y * width as usize * 4..][..shown_w * 4];
+                // Straight (non-premultiplied) alpha: the SMAPH renderer writes
+                // these layers with target order 0x101 (bit 8: colors divided
+                // back by alpha), and the camera shows a half-alpha OVF entry
+                // (0x21db6f8, entry +0x15 / 255) at half strength, not at
+                // its full color.
                 for (out, src) in line.chunks_exact_mut(4).zip(row.chunks_exact(4)) {
-                    let keep = 255 - u32::from(src[3]);
+                    let alpha = u32::from(src[3]);
                     for n in 0..3 {
-                        let value = u32::from(src[n]) + (u32::from(out[n]) * keep + 127) / 255;
-                        out[n] = value.min(255) as u8;
+                        let value = u32::from(src[n]) * alpha + u32::from(out[n]) * (255 - alpha);
+                        out[n] = ((value + 127) / 255).min(255) as u8;
                     }
                 }
             }

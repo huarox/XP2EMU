@@ -189,6 +189,9 @@ pub struct Block {
     /// (offset, value) of words that read a fixed value whatever is written.
     fixed: Vec<(u64, u32)>,
     commands: Vec<Command>,
+    /// (offset, request, mask): status bits that read set while the word's
+    /// last write has its request bits set.
+    echo: Vec<(u64, u32, u32)>,
     /// Where this block publishes its words.
     published: Option<Published>,
     /// The color unit's words, for the film law of a development job, and
@@ -247,6 +250,7 @@ impl Block {
             image: None,
             fixed: Vec::new(),
             commands: Vec::new(),
+            echo: Vec::new(),
             published: None,
             color: None,
             film_exposure: None,
@@ -447,6 +451,24 @@ impl Block {
             return Err("Invalid X-Processor Pro register block command".into());
         }
         self.commands = commands;
+        Ok(self)
+    }
+    /// Status bits that follow request bits of the same word: X-Pro2 5.11
+    /// sets bit 28 of display unit +0x10 and waits for bit 24 to set
+    /// (0xb6d724), then clears it and waits for bit 24 to clear (0xb6d854).
+    pub fn with_echo(mut self, echo: Vec<(u64, u32, u32)>) -> Result<Self, String> {
+        if echo.iter().any(|&(o, request, mask)| {
+            o & 3 != 0
+                || o >= self.size
+                || request == 0
+                || mask == 0
+                || request & mask != 0
+                || self.idle.iter().any(|&(i, m)| i == o && m & mask != 0)
+                || self.fixed.iter().any(|&(f, _)| f == o)
+        }) {
+            return Err("Invalid X-Processor Pro register block echo bits".into());
+        }
+        self.echo = echo;
         Ok(self)
     }
     /// A uniform live-view image written at each frame: lines and Y, Cb, Cr.
@@ -758,9 +780,12 @@ impl Device for Block {
                     frames.stopped.1
                 };
         }
-        u64::from(
-            self.state.words.get(&offset).copied().unwrap_or(0) & !self.stopped_mask(offset) | idle,
-        )
+        let word = self.state.words.get(&offset).copied().unwrap_or(0);
+        let mut value = word & !self.stopped_mask(offset) | idle;
+        for &(_, request, mask) in self.echo.iter().filter(|(o, ..)| *o == offset) {
+            value = value & !mask | if word & request != 0 { mask } else { 0 };
+        }
+        u64::from(value)
     }
     fn write(&mut self, cx: &mut Cx<'_>, address: u64, size: u8, value: u64) {
         if let (Some(job), Some(offset), Ok(value)) =
@@ -947,6 +972,25 @@ mod tests {
         unit.read(&mut cx, BASE + 0x200, 4);
         assert!(cx.is_unmodeled());
         assert!(Block::new(BASE, 0x200, vec![(0x200, 1)], None).is_err());
+    }
+
+    #[test]
+    fn echo_bits_follow_the_request_bit_of_their_word() {
+        // X-Pro2 5.11 display unit 0xfff67000: 0xb6d718 sets +0x10 bit 28 and
+        // 0xb6d724 waits for bit 24; 0xb6d844 clears it and 0xb6d854 waits for bit 24 to clear.
+        let base = 0xfff67000;
+        let mut h = TestHost::new();
+        let mut unit = Block::new(base, 0x1000, vec![(0, 1)], None)
+            .unwrap()
+            .with_echo(vec![(0x10, 1 << 28, 1 << 24)])
+            .unwrap();
+        assert_eq!(read(&mut unit, &mut h, base + 0x10), 0);
+        write(&mut unit, &mut h, base + 0x10, 1 << 28 | 0x200);
+        assert_eq!(read(&mut unit, &mut h, base + 0x10), 1 << 28 | 1 << 24 | 0x200);
+        write(&mut unit, &mut h, base + 0x10, 1 << 24 | 0x200);
+        assert_eq!(read(&mut unit, &mut h, base + 0x10), 0x200);
+        assert!(Block::new(base, 0x1000, vec![(0x10, 1 << 24)], None).unwrap().with_echo(vec![(0x10, 1 << 28, 1 << 24)]).is_err());
+        assert!(Block::new(base, 0x1000, vec![], None).unwrap().with_echo(vec![(0x10, 1 << 24, 1 << 24)]).is_err());
     }
 
     #[test]

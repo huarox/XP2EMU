@@ -203,6 +203,20 @@
       "clock_id": null
     },
     {
+      "id": "imaging-fffe0000",
+      "base": 4294836224,
+      "size": 4096,
+      "kind": "imaging-controller",
+      "clock_id": null
+    },
+    {
+      "id": "imaging-fff70000",
+      "base": 4294377472,
+      "size": 4096,
+      "kind": "imaging-controller",
+      "clock_id": null
+    },
+    {
       "id": "imaging-fff7f000",
       "base": 4294438912,
       "size": 4096,
@@ -1155,6 +1169,23 @@
               "basis": "Still development engine of X-T20 2.11 (step marker 0x06023300): started by +0x00 bit 0, finishes with status +0x20 bit 0 and interrupt 127; +0x00 bit 31 reads set when idle and +0x1c reads 0x01000100 (ready). run ticks are xpro-lab's 3 ms engine step. The engine computes nothing; its buffers come from RAM job descriptors that are not decoded."
             },
             {
+              "base": 4294836224,
+              "size": 4096,
+              "idle_bits": [],
+              "fixed_words": [
+                { "offset": 0, "value": 65536 }
+              ],
+              "basis": "Block of X-Pro2 5.11 that the firmware starts during live view, behind clock gates in 0xfff0a000. It writes +0x10..+0x1c, waits until +0x00 bit 16 reads set, sets +0x00 bit 0, and later waits until +0x00 bit 0 reads clear. +0x00 always reads 0x00010000 (bit 16 set, bit 0 clear), as if the block were ready and never busy; other words read back their last write and start at 0. No work or interrupt is modeled, and what the block does is not known."
+            },
+            {
+              "base": 4294377472,
+              "size": 4096,
+              "idle_bits": [
+                { "offset": 0, "mask": 1 }
+              ],
+              "basis": "Block of X-Pro2 5.11 that the firmware stops and restarts during start-up: it writes 0 to +0x00, waits until +0x00 bit 0 reads set, then writes 1 to +0x108. Words read back their last write and start at 0, and +0x00 bit 0 always reads set, as no work is in flight. No work or interrupt is modeled, and what the block does is not known."
+            },
+            {
               "base": 4294438912,
               "size": 4096,
               "idle_bits": [
@@ -1294,10 +1325,12 @@
               "base": 4294340608,
               "size": 4096,
               "idle_bits": [
-                { "offset": 0, "mask": 1 },
-                { "offset": 16, "mask": 16777216 }
+                { "offset": 0, "mask": 1 }
               ],
-              "basis": "Display unit at 0xfff67000, after display output 1 (0xfff64000-0xfff67000), as word registers that read back their last write, except +0x00 bit 0, which reads set: X-Pro2 5.11 writes 0 to +0x00 at 0xb6d7b4 and polls it through 0x5aa74 at 0xb6d510 until bit 0 is set, the stop-then-idle law of the unit at 0xfff7d000; and +0x10 bit 24, which 0xb6d724 polls after setting bit 28 of a word at 0xb6d718 (both assumed, not measured). X-Pro2 5.11 0xb6d440 reads +0x04 (bit 0 set skips the set-up) and programs +0x08..+0x14 (0xb6d450..0xb6d7d4) when VIEW MODE selects the second viewfinder mode; the X-T20 2.11 board does not reach it before REC. Its role (EVF output path) and any status law are not established."
+              "echo_bits": [
+                { "offset": 16, "request": 268435456, "mask": 16777216 }
+              ],
+              "basis": "Display unit at 0xfff67000, after display output 1 (0xfff64000-0xfff67000), as word registers that read back their last write, except +0x00 bit 0, which reads set: X-Pro2 5.11 writes 0 to +0x00 at 0xb6d7b4 and polls it through 0x5aa74 at 0xb6d510 until bit 0 is set, the stop-then-idle law of the unit at 0xfff7d000; and +0x10 bit 24, which follows bit 28 of the same word: 0xb6d718 sets bit 28 and 0xb6d724 polls until bit 24 is set; 0xb6d844 clears bit 28 and 0xb6d854 polls until bit 24 is clear (an acknowledge at once; assumed, not measured). X-Pro2 5.11 0xb6d440 reads +0x04 (bit 0 set skips the set-up) and programs +0x08..+0x14 (0xb6d450..0xb6d7d4) when VIEW MODE selects the second viewfinder mode; the X-T20 2.11 board does not reach it before REC. Its role (EVF output path) and any status law are not established."
             }
           ],
           "imaging_statistics": {
@@ -1406,7 +1439,7 @@
               "set_bits": [{ "offset": 0, "mask": 65536 }],
               "clear_bits": [{ "offset": 8192, "mask": 268435456 }],
               "scanout": { "output": 0, "period_ticks": 800000 },
-              "basis": "Output 1 of the display controller, 0xfff64000-0xfff67000, as word registers that read back their last write. Two status laws from X-T20 2.11 seg5: 0xca37ac saves +0, writes bit 16, clears it and polls until bit 16 reads set before restoring the saved word with bit 16; 0xca9df0 sets bit 28 of +0x2000 and polls until it reads clear. Both requests complete at once; the controller's real latency (likely one frame) is not measured. Output 0 at 0xfff59000 follows the same bit-16 law in 0xca37ac but is not exercised up to REC and is not declared. Scanout: the commit routine 0xca5a0c copies its shadow block to the OSD layer group (+0x200 layer enable bits; four origins +0x210, sizes +0x220 and buffers +0x230). Camera RAM (live-service reads 2026-10-29) holds the same layer as enable 1, size 0x2cf01df and buffer 0x384d000 in REC and 0x354d000 in the menu, with 720 x 480 premultiplied RGBA buffers at a 2880-byte pitch. The same routine copies the video layer: format +0x010, size +0x02c, buffer +0x030. Camera REC holds format 0x333 (packed 4:2:2 Y0 Y1 Cb Cr, 720 x 480) with the live-view buffer 0xa7d6000 and control word +0 = 0x1010105; the emulated firmware writes 0x1010101 before REC and 0x1010105 on entering REC while +0x030 cycles through the live-view buffers, so +0 bit 2 is the video enable. The output is captured as host output 0 (the rear panel) at the frame period: OSD layers over the video layer when bit 2 is set, otherwise over black. The video conversion is BT.601 limited range (the shared raster law, not measured) and keeps the OSD buffers' blue-first byte order."
+              "basis": "Output 1 of the display controller, 0xfff64000-0xfff67000, as word registers that read back their last write. Two status laws from X-T20 2.11 seg5: 0xca37ac saves +0, writes bit 16, clears it and polls until bit 16 reads set before restoring the saved word with bit 16; 0xca9df0 sets bit 28 of +0x2000 and polls until it reads clear. Both requests complete at once; the controller's real latency (likely one frame) is not measured. Output 0 at 0xfff59000 follows the same bit-16 law in 0xca37ac but is not exercised up to REC and is not declared. Scanout: the commit routine 0xca5a0c copies its shadow block to the OSD layer group (+0x200 layer enable bits; four origins +0x210, sizes +0x220 and buffers +0x230). Camera RAM (live-service reads 2026-10-29) holds the same layer as enable 1, size 0x2cf01df and buffer 0x384d000 in REC and 0x354d000 in the menu, with 720 x 480 RGBA buffers at a 2880-byte pitch (composed with straight alpha: the DMP writes them with target order 0x101, and an X-Pro2 5.11 OVF entry at alpha 0x80 shows at half strength on the camera). The same routine copies the video layer: format +0x010, size +0x02c, buffer +0x030. Camera REC holds format 0x333 (packed 4:2:2 Y0 Y1 Cb Cr, 720 x 480) with the live-view buffer 0xa7d6000 and control word +0 = 0x1010105; the emulated firmware writes 0x1010101 before REC and 0x1010105 on entering REC while +0x030 cycles through the live-view buffers, so +0 bit 2 is the video enable. The output is captured as host output 0 (the rear panel) at the frame period: OSD layers over the video layer when bit 2 is set, otherwise over black. The video conversion is BT.601 limited range (the shared raster law, not measured) and keeps the OSD buffers' blue-first byte order."
             },
             {
               "base": 4294283264,

@@ -23,8 +23,14 @@ fn now() -> Result<Duration, String> {
         }
         Ok(Duration::new(time.tv_sec as u64, time.tv_nsec as u32))
     }
+    // Elsewhere a monotonic wall clock: the board runs its processors and
+    // devices on one thread, so wall time approximates its CPU time when the
+    // host is not oversubscribed.
     #[cfg(not(unix))]
-    Err("host-profile requires a Unix thread CPU clock".into())
+    {
+        static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        Ok(EPOCH.get_or_init(std::time::Instant::now).elapsed())
+    }
 }
 
 #[derive(Clone, Copy)]

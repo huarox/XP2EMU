@@ -32,7 +32,19 @@ Things to know about the build:
 
 - **The catalog is compiled in.** `crates/catalog/build.rs` bundles the JSON under `catalog/` into the binary. After editing `catalog/soc/xpp/soc.json` or a body file, rebuild before running.
 - **A running binary is locked on Windows.** The linker fails with `LNK1104` while any process runs that exe. Run a copy of the exe (for example `copy xpp_card_start.exe my-run.exe`), so rebuilds keep working.
-- **Windows MSVC and Unicorn.** The pinned Unicorn uses the GCC atomic builtins `__atomic_fetch_or` and `__atomic_load_n` in `qemu/accel/tcg/cputlb.c` and `uc.c`. MSVC does not provide them. If the Unicorn build fails there, build with clang-cl, under WSL or on Linux or macOS. Alternatively, keep a local, uncommitted change in the submodule that maps the two calls to `_InterlockedOr64` and a volatile load followed by `_ReadWriteBarrier()`.
+- **Windows MSVC and Unicorn: handled by the build.** The pinned Unicorn uses the GCC atomic builtins `__atomic_fetch_or` and `__atomic_load_n`, which MSVC does not provide. On an MSVC target, `crates/emulator-cpu-unicorn/sys/build.rs` applies `crates/emulator-cpu-unicorn/patches/unicorn-msvc.patch` to the submodule once (it needs `git` on `PATH`). The change is behind `_MSC_VER`, so `git status` then shows the submodule as modified; that is expected. If the build says it could not apply the patch, run the `git apply` command it prints.
+- **Use the release build.** A debug build is many times slower. Always build and run with `--release`.
+- **Missing submodule.** If the build says the Unicorn submodule is not initialized, you cloned without `--recurse-submodules`: run `git submodule update --init --recursive`.
+
+### First-run checklist
+
+The common setup mistakes, in the order people hit them:
+
+1. **Clone with submodules** (above), and on Windows set `CMAKE` before the first `cargo build`.
+2. **Use a flash dump, not only the update file.** The update DAT boots to a "turn the power off and on again" error, because it lacks the camera's own data area (see Known limits). Ask the user for a full flash dump of their camera. The camera must be on **5.11 when the dump is made**: a dump of an older version doesn't match the catalog. A user on older firmware updates with Fujifilm's official update first, then makes the dump. Making one needs a read-only dump card on the camera, which this repository doesn't include.
+3. **Pass `--overlay xpro2-511-rec`**, or the run stops in the first-start dialogs.
+4. **Expect long runs.** About 1.2 M instructions per second on one core, so 1.2 G instructions (the shooting screen) is 10 to 15 minutes, with a silent stretch of about 5 minutes after `100000000 pc ...`. That stretch is not a hang.
+5. **Add the power-hold poke** (`--poke-on abb298:1019f64:0c`) for runs past about 0.89 G, or the firmware switches itself off.
 
 ## 2. What the user must supply
 
@@ -81,8 +93,10 @@ Instruction counts (`AT`, `N`, `HOLD`) are decimal and count both cores together
 | `--start flash` | Instead of `--card`: start the loader the ROM copies from flash `0x20000..0x30000`. |
 | `--rom-start DIR` | Start from the RAM image and DRAM ranks an `xpp_rom_start` run wrote to `DIR`. |
 | `--flash FILE` | Your raw flash dump. Exactly one of `--flash` or `--update`. |
-| `--update FILE` | Your official update DAT. The flash image is read from DAT offset `0x25c`, XOR `0xff`. See the limit below: with only the DAT, 5.11 shows a power-cycle error. |
+| `--update FILE` | Your official update DAT. The flash image is read from DAT offset `0x25c`, XOR `0xff`. With only the DAT, 5.11 stops at a power-cycle error, because the camera data area is erased. Use `--flash` for working runs (see Known limits). |
 | `--card-file CARDPATH=FILE[,..]` | Extra files on the emulated SD card in slot 1, e.g. `DCIM/...=local.jpg`. |
+| `--card-in DIR` | Every file under `DIR`, at the same path on the emulated card (e.g. the folder `--card-out` wrote in an earlier run). |
+| `--card-out DIR` | At the stop, read the emulated card's FAT32 back and write every file under `DIR`. Also prints `card sectors changed by the run N` and the first changed sectors. The card is formatted fresh each run, so pass `DIR/ffboot.bin` to `--card` and `--card-in DIR` to start a second run from what the first one wrote. |
 | `--sub-cpu-header HEX` | The sub-CPU settings header at registers `0x50..`. |
 
 **Length and output**
@@ -134,6 +148,17 @@ In 5.11 the display device byte is at `0x1026aef` (0 LCD, 1 EVF, 2 OVF, 3 OVF wi
 | `--dump ADDR:LEN` | Physical memory at the stop to `DIR/dump-ADDR.bin`. These are bytes of the user's firmware: keep them out of the repository. |
 | `--serial NODE` | A serial port peer's registers at the stop. |
 | `--transmit-dump` | The transmit unit's transfers to `DIR/transmit-NNN-chC.bin`. |
+| `--force-byte ADDR:VALUE[,..]` | Hold each byte at VALUE: it is rewritten before every slice of `--force-every N` instructions (default 20000), from `--force-from N` on (default 0). A firmware store therefore lasts at most one slice. The summary counts each correction. |
+| `--poke-log-every N` | Also print every Nth hit of each `--poke-on`/`--set-on` point. By default only the first hit prints, plus a hit count per point at the end. |
+| `--host-profile FROM` | From instruction FROM, profile host time per device and phase into `DIR/host-profile.json`, to see where a slow run spends its time. |
+
+### Speed
+
+- One run uses one host core. Run several independent runs side by side rather than waiting on one; two heavy runs on a small machine slow each other down.
+- Typical speed is about 1.2 M instructions/s. With the OVF overlay on, the extra drawing drops it to about 0.5 M/s.
+- Breakpoints, `--poke-on`, `--set-on`, `--watch` and `--mmio-watch` cost time on every check: arm them late with `--break-from` and `--mmio-watch FROM:...`.
+- Printing on every hit of a busy breakpoint slows a run far more than the check itself. Narrow it with `--break-r0`, or keep set and poke logging at the default.
+- Use `--host-profile` when a run is slower than this.
 
 ### HUD object log (`osd_objlog.py`)
 
@@ -153,7 +178,19 @@ Each row lists the display device (`dev`, 0 LCD / 1 EVF / 2 OVF), id, kind, posi
 
 ### Other examples
 
-- `xpp_rom_start --card DIR ...` runs the real boot ROM (your dump) on an emulated FAT32 card with your `ffsys.bin` and `ffboot.bin`, and checks that RAM equals `ffboot.bin` at hand-over (`--fragment` tests fragmented files).
+- `xpp_rom_start --card DIR ...` runs the real boot ROM (your dump) on an emulated FAT32 card with your `ffsys.bin` and `ffboot.bin`, and checks that RAM equals `ffboot.bin` at hand-over (`--fragment` tests fragmented files). More options:
+
+  | Flag | Meaning |
+  | --- | --- |
+  | `--nor FLASH` | Boot from the camera's own flash, as a normal power-on does (NOR strap), from an in-memory copy of your flash dump. The dump itself is only read. |
+  | `--strap card\|nor` | The boot path the ROM samples. The SD button combo is `card`. Default: `nor` with `--nor`, `card` without. |
+  | `--slot empty` | Nothing in the card slot. |
+  | `--run N` | Don't stop at the hand-over: run N instructions in all, then report the green LED and write the emulated flash to `OUT/nor-after.bin`. A run that ends at N acts as a power cut at instruction N. |
+  | `--handovers N` | Stop at core 0's Nth arrival at RAM 0 (default 1). Use it for a boot path that reaches RAM 0 more than once. |
+  | `--trace PC[,..]` | Record core 0's first 4096 arrivals at these addresses, in order, in `rom-start.json`. |
+  | `--stop-at PC` | End the run when core 0 reaches PC. |
+
+  In card mode the card holds exactly `ffsys.bin` and `ffboot.bin`; in NOR mode every file in the card directory is placed on the card. The flash chip's SFDP table and the memory controller's training status are modelled from what the ROM accepts, not captured from a camera.
 - `xpp_console` serves the LCD and the keys in a browser on `127.0.0.1:8640` (see README).
 
 ## 4. Reading the output
@@ -178,8 +215,8 @@ Files in `--out`: `output0.ppm` (main panel: LCD, EVF or OVF) and `output1.ppm` 
 
 - **No shutter or capture.** Pressing the shutter does not take a picture. There is no sensor or capture pipeline, and nothing is written to the card as a JPEG or RAF.
 - **No scene.** Live view is a single flat colour. AE and the HUD run; the picture does not.
-- **Assumed ready bits.** The display unit at `0xfff67000` reads `+0x00` bit 0 and `+0x10` bit 24 as always set (`idle_bits` in `catalog/soc/xpp/soc.json`). The EVF switch polls them. Their values are inferred from a similar unit, not measured on a camera.
-- **The update file alone ends in a power-cycle error.** With `--update FWUP0008.DAT` instead of a flash dump, 5.11 reaches the shooting screen but then shows its "turn the power off and on again" error, in Japanese, and ignores keys. The DAT holds the firmware but not the camera's own data area (settings, calibration), so the language preset is lost and a check that needs that data fails. Use a flash dump of your own camera (`--flash`) for a clean shooting screen.
+- **Assumed ready bits.** The display unit at `0xfff67000` reads `+0x00` bit 0 as always set (`idle_bits`), and `+0x10` bit 24 follows the request bit 28 of the same word (`echo_bits` in `catalog/soc/xpp/soc.json`): set while the firmware holds the request, clear after it lets go. The EVF switch polls them. This behavior is inferred from the firmware's waits, not measured on a camera. The two imaging blocks at `0xfffe0000` and `0xfff70000` are modelled the same way, only as far as the firmware's start and stop handshakes need.
+- **The update file alone stops at a power-cycle error. A flash dump is required.** With `--update FWUP0008.DAT` instead of a flash dump, 5.11 reaches the shooting screen and then stops at its "turn the power off and on again" error, in Japanese, ignoring keys. The DAT only covers flash up to `0x3310000`. The camera's own data area (settings, calibration, language) is not in it, so the emulated flash has that area erased, and the firmware's start-up check fails. This is missing data, not an emulator fault; a camera with an erased data area would very likely stop the same way. For a working shooting screen, pass a flash dump of your own camera with `--flash`.
 - **Power hold** is not modelled. Use the `--poke-on` above for runs longer than about 0.89 G with a flash dump.
 - **No eye sensor and no lens.** The EVF and OVF need the recipes above. Dials are not modelled; use keys.
 - Only firmware 5.11 is described. Runs are slow (minutes per G instructions) and deterministic: the same flags give the same frames.

@@ -17,16 +17,24 @@ An X-Pro2 board for the XPP emulator in [justjake/fujimod](https://github.com/ju
 
 [AGENTS.md](AGENTS.md) is the full guide: setup, every flag, reading the output, known limits, and SD start cards.
 
-No firmware is included. Bring your own official Fujifilm update file (`FWUP0008.DAT` for 5.11) and, for the ROM phase, your own boot ROM dump.
+### Before you start: what you need
 
-With only the update file, the run reaches the shooting screen but shows a power-cycle error; a full flash dump of your own camera (`--flash DUMP` in place of `--update`) reaches the shooting screen. See [AGENTS.md](AGENTS.md).
+No firmware is included. You need three things of your own:
+
+1. **An X-Pro2 on firmware 5.11.** No other version is described. If your camera is older, update it to 5.11 with Fujifilm's official update first.
+2. **A full flash dump of your own camera.** It is the 64 MiB image of its NOR flash. Fujifilm's update file alone is **not** enough: with only `--update FWUP0008.DAT`, the run reaches the shooting screen and then stops at "turn the power off and on again". The update has no camera data area (factory settings, calibration, language), so the firmware's start-up check fails. Getting a dump means running a read-only dump card on your camera; this repository doesn't include one.
+3. **The `ffboot.bin` of an SD start card** for 5.11 (see AGENTS.md, section 6).
+
+On Windows you also need the Visual Studio 2022 Build Tools, with `CMAKE` pointing at their CMake (AGENTS.md, Setup). The build patches the bundled Unicorn for MSVC by itself.
+
+Expect slow runs: the shooting screen takes 10 to 15 minutes, with a silent stretch of about 5 minutes early on.
 
 ```sh
 # Cold start of a card image to REC
-cargo run --release -p fujimod-emulator-boot --example xpp_card_start --     --configuration xpro2-511 --overlay xpro2-511-rec --card ffboot.bin --update FWUP0008.DAT     --poke-on abb298:1019f64:0c --instructions 1200000000 --out OUT
+cargo run --release -p fujimod-emulator-boot --example xpp_card_start --     --configuration xpro2-511 --overlay xpro2-511-rec --card ffboot.bin --flash flash-dump.bin     --poke-on abb298:1019f64:0c --instructions 1200000000 --out OUT
 
 # Browser console with LCD and keys on 127.0.0.1:8640
-cargo run --release -p fujimod-emulator-boot --example xpp_console --     --configuration xpro2-511 --overlay xpro2-511-rec     --card ffboot.bin --update FWUP0008.DAT --poke-on abb298:1019f64:0c --port 8640
+cargo run --release -p fujimod-emulator-boot --example xpp_console --     --configuration xpro2-511 --overlay xpro2-511-rec     --card ffboot.bin --flash flash-dump.bin --poke-on abb298:1019f64:0c --port 8640
 ```
 
 ---

@@ -1367,8 +1367,26 @@ pub struct RegisterBlock {
     /// Command writes that set a field of a status word.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<RegisterBlockCommand>,
+    /// Status bits that follow a request bit of the same word.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub echo_bits: Vec<RegisterEchoBits>,
     /// Declared size.
     pub size: u64,
+}
+
+/// Status bits of a register-block word that read set while the word's last
+/// write has its request bits set: a request acknowledged at once.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "HardwareRegisterEchoBits"))]
+pub struct RegisterEchoBits {
+    /// Status bits.
+    pub mask: u32,
+    /// Word offset in the block.
+    pub offset: u64,
+    /// Request bits of the same word.
+    pub request: u32,
 }
 
 /// A register-block word that always reads one value.

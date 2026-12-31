@@ -15,6 +15,10 @@ pub struct Options {
     /// more bytes than declared refuses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub identification: Vec<u8>,
+    /// Declared SFDP table (JESD216) served by the read-SFDP command (0x5a)
+    /// from address 0; bytes past it read 0xff. Empty: the device has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sfdp: Vec<u8>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -30,6 +34,10 @@ pub struct Registers {
 }
 
 impl Registers {
+    /// The declared SFDP table; empty when the device declares none.
+    pub fn sfdp(&self) -> &[u8] {
+        &self.options.sfdp
+    }
     pub fn new(options: Options) -> Result<Self, String> {
         if options.write_ticks == 0 {
             return Err("Serial NOR register write latency must be positive".into());
@@ -143,6 +151,7 @@ mod tests {
             enhanced_volatile_reset: 0xff,
             write_ticks: 7,
             identification: vec![],
+            sfdp: vec![],
         })
         .unwrap();
         assert!(device.command(0, 0x61, &[0xf5], 0).is_err());
@@ -168,6 +177,7 @@ mod tests {
             enhanced_volatile_reset: 0xff,
             write_ticks: 7,
             identification: vec![],
+            sfdp: vec![],
         })
         .unwrap();
         assert!(device.begin_array_write(0, 20).is_err());
@@ -195,6 +205,7 @@ mod tests {
             enhanced_volatile_reset: 0xff,
             write_ticks: 7,
             identification,
+            sfdp: vec![],
         };
         let mut device = Registers::new(options(vec![0x20])).unwrap();
         assert_eq!(device.command(0, 0x9f, &[], 1).unwrap(), [0x20]);

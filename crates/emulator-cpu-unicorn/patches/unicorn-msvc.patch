@@ -1,0 +1,61 @@
+diff --git a/qemu/accel/tcg/cputlb.c b/qemu/accel/tcg/cputlb.c
+index c6e33fdc..e47184d7 100644
+--- a/qemu/accel/tcg/cputlb.c
++++ b/qemu/accel/tcg/cputlb.c
+@@ -18,6 +18,9 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#ifdef _MSC_VER
++#include <intrin.h>
++#endif
+ #include "cpu.h"
+ #include "exec/exec-all.h"
+ #include "exec/memory.h"
+@@ -950,9 +953,14 @@ void tlb_set_page_with_attrs(CPUState *cpu, target_ulong vaddr,
+             const uc_backing_observer *r = &cpu->uc->embedder_observers[i];
+             if (addend >= r->base && addend - r->base < r->size) {
+                 size_t page = (addend - r->base) >> r->shift;
++#ifdef _MSC_VER
++                _InterlockedOr64((volatile long long *)&r->pages[page >> 6],
++                                 (long long)(UINT64_C(1) << (page & 63)));
++#else
+                 __atomic_fetch_or(&r->pages[page >> 6],
+                                   UINT64_C(1) << (page & 63),
+                                   __ATOMIC_RELAXED);
++#endif
+                 break;
+             }
+         }
+diff --git a/uc.c b/uc.c
+index 9c1757bb..3288d1a1 100644
+--- a/uc.c
++++ b/uc.c
+@@ -3,6 +3,18 @@
+ /* Modified for Unicorn Engine by Chen Huitao<chenhuitao@hfmrit.com>, 2020 */
+ 
+ #include "unicorn/unicorn.h"
++#ifdef _MSC_VER
++#include <intrin.h>
++static inline uint32_t uc_atomic_load_acquire_u32(const uint32_t *p)
++{
++    uint32_t v = *(volatile const uint32_t *)p;
++    _ReadWriteBarrier();
++    return v;
++}
++#define UC_ATOMIC_LOAD_ACQUIRE(p) uc_atomic_load_acquire_u32(p)
++#else
++#define UC_ATOMIC_LOAD_ACQUIRE(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)
++#endif
+ #if defined(UNICORN_HAS_OSXKERNEL)
+ #include <libkern/libkern.h>
+ #else
+@@ -2216,7 +2228,7 @@ void helper_uc_tracecode(int32_t size, uc_hook_idx index, void *handle,
+     // embedder: asynchronous pauses apply at every translated block boundary,
+     // including slow blocks and modes that do not use instruction accounting.
+     if (index == UC_HOOK_BLOCK_IDX && uc->embedder_acct.pause_requested &&
+-        __atomic_load_n(uc->embedder_acct.pause_requested, __ATOMIC_ACQUIRE)) {
++        UC_ATOMIC_LOAD_ACQUIRE(uc->embedder_acct.pause_requested)) {
+         uc->stop_request = true;
+         if (uc->cpu) {
+             cpu_exit(uc->cpu);

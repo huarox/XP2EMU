@@ -6241,6 +6241,13 @@
           },
           "type": "array"
         },
+        "echo_bits": {
+          "description": "Status bits that follow a request bit of the same word.",
+          "items": {
+            "$ref": "#/$defs/HardwareRegisterEchoBits"
+          },
+          "type": "array"
+        },
         "fixed_words": {
           "description": "Words that always read a fixed value.",
           "items": {
@@ -6416,6 +6423,36 @@
         "irq_route",
         "start",
         "ticks"
+      ],
+      "type": "object"
+    },
+    "HardwareRegisterEchoBits": {
+      "additionalProperties": false,
+      "description": "Status bits of a register-block word that read set while the word's last write has its request bits set: a request acknowledged at once.",
+      "properties": {
+        "mask": {
+          "description": "Status bits.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "description": "Word offset in the block.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "request": {
+          "description": "Request bits of the same word.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mask",
+        "offset",
+        "request"
       ],
       "type": "object"
     },

@@ -14,7 +14,12 @@ fn main() {
     }
     let source = PathBuf::from("../vendor/unicorn");
     if !source.join("CMakeLists.txt").is_file() {
-        panic!("the pinned Unicorn source submodule is not initialized");
+        panic!(
+            "the pinned Unicorn source submodule is not initialized: run `git submodule update --init --recursive`"
+        );
+    }
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        apply_msvc_patch(&source);
     }
 
     let mut config = cmake::Config::new(source);
@@ -63,4 +68,35 @@ fn main() {
         println!("cargo:rustc-link-lib=pthread");
     }
     println!("cargo:rerun-if-changed=../vendor/unicorn");
+    println!("cargo:rerun-if-changed=../patches/unicorn-msvc.patch");
+}
+
+/// The pinned Unicorn uses the GCC atomic builtins `__atomic_fetch_or` and
+/// `__atomic_load_n`, which MSVC lacks. `patches/unicorn-msvc.patch` maps them
+/// to `_InterlockedOr64` and a volatile load with `_ReadWriteBarrier()` under
+/// `_MSC_VER` only, so other compilers build the same code as before. It is
+/// applied to the submodule's working tree once; an already patched tree is
+/// left alone.
+fn apply_msvc_patch(source: &std::path::Path) {
+    let uc = std::fs::read_to_string(source.join("uc.c")).expect("read Unicorn uc.c");
+    if uc.contains("UC_ATOMIC_LOAD_ACQUIRE") {
+        return;
+    }
+    let patch = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap())
+        .join("../patches/unicorn-msvc.patch");
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(source)
+        .args(["apply", "--whitespace=nowarn"])
+        .arg(&patch)
+        .status();
+    match status {
+        Ok(s) if s.success() => {}
+        _ => panic!(
+            "could not apply {} to the Unicorn submodule; apply it by hand with \
+             `git -C crates/emulator-cpu-unicorn/vendor/unicorn apply {}`",
+            patch.display(),
+            patch.display()
+        ),
+    }
 }

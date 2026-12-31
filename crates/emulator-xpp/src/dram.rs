@@ -6,6 +6,12 @@
 //! level is a declared input; the other +0xec bits read 0. +0x9c and +0xa0
 //! read back their last write and start at 0, since the boot code that
 //! programs them before the kernel is not modeled.
+//!
+//! Cold startup: +0 bit 0 starts the controller; +0x14c bit 3 reads 1 once
+//! it settles. A NOR boot's stage one (X-Pro2 flash 0x16c) then writes +0xe4
+//! with bit 24 and polls +0xe8 for 0x1f (done) or 0x1b (retry without it).
+//! The model reports 0x1f after the same settle time: an assumption from
+//! the values that stage one accepts, not a captured status sequence.
 use fujimod_emulator_devices::{Cx, Device};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -21,6 +27,8 @@ struct State {
     refresh: [u32; 2],
     words: std::collections::BTreeMap<u64, u32>,
     due: Option<u64>,
+    #[serde(default)]
+    training: Option<u64>,
 }
 pub struct Controller {
     base: u64,
@@ -92,6 +100,13 @@ impl Device for Controller {
                         value as u32
                     },
                 );
+                if offset == 0xe4 && value & 0x0100_0000 != 0 {
+                    self.state.words.insert(0xe8, 0);
+                    self.state.training = cx.now().checked_add(self.settle_ticks.unwrap());
+                    if self.state.training.is_none() {
+                        cx.fail("DRAM training deadline overflow");
+                    }
+                }
                 if offset == 0 && value & 1 != 0 {
                     self.state.due = cx.now().checked_add(self.settle_ticks.unwrap());
                     if self.state.due.is_none() {
@@ -107,9 +122,16 @@ impl Device for Controller {
             self.state.due = None;
             *self.state.words.entry(0x14c).or_default() |= 8;
         }
+        if self.state.training.is_some_and(|at| at <= cx.now()) {
+            self.state.training = None;
+            self.state.words.insert(0xe8, 0x1f);
+        }
     }
     fn next_deadline(&self, _: u64) -> Option<u64> {
-        self.state.due
+        match (self.state.due, self.state.training) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
     fn save(&self) -> Value {
         serde_json::to_value(&self.state).unwrap_or(Value::Null)
@@ -125,7 +147,7 @@ impl Controller {
     /// pending startup needs a controller that performs one.
     fn check(&self, state: &State) -> Result<(), String> {
         if state.words.keys().any(|&o| !self.startup_word(o))
-            || state.due.is_some() && self.settle_ticks.is_none()
+            || (state.due.is_some() || state.training.is_some()) && self.settle_ticks.is_none()
         {
             return Err("Invalid X-Processor Pro DRAM controller checkpoint".into());
         }
